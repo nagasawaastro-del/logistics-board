@@ -10202,11 +10202,23 @@ async function clientDoImport(c, mapped){
     if(!r.ok && (addN || updN || fillM)) okAll = false;
     added += addN; dup += dupN; upd += updN; fill += fillM;
   }
+  var setChkMsg = '';
+  if(c.kind==='set' && added){ // 部品の数の確かめ(2026-11-30)
+    try{
+      var bomNow = await loadKeyJson(clientSetBomKey(c.clientId), function(){ return { sets: {} }; });
+      if(!bomNow || isUnverified(bomNow) || !bomNow.sets) bomNow = { sets: {} };
+      var chkL = clientSetCheck(mapped.rows.map(function(r){ return Object.assign({ imp: impId }, r); }), bomNow);
+      var nwL = chkL.filter(function(x){ return x.kind==='new'; }), badN = chkL.filter(function(x){ return x.kind==='master' || x.kind==='name'; }).length;
+      if(nwL.length) await clientSetBomPut(c.clientId, nwL.map(function(x){ return { code: x.code, name: x.name, parts: x.orig }; }), '指示書の取込');
+      if(badN) setChkMsg = '。⚠️ 部品の数が違うかもしれないセットが '+badN+'件あります(下の「部品の数の確かめ」で直せます)';
+    }catch(e){}
+  }
   if(c.kind==='ship' && !c.cols.center) c.cols.center = ''; // 納品センターの列は無し、と覚える(次から確かめる画面を出さない)
   await tpickKvUpdate(clientMapKey(c.clientId, c.kind), function(cur){ var o = { headerRow: c.headerRow||1, cols: c.cols, at: now }; if(c.kind==='inb') o.inbMode = c.inbMode || 'case'; return o; });
   var cname = ((state.clientDefs.clients||[]).filter(function(x){ return x.id===c.clientId; })[0] || {}).name || '';
   if(added || upd || fill) await appendAuditLog({ action:'荷主データを取込', target: cname+' / '+CLIENT_KINDS[c.kind].label, before:null, after: file.name+'・'+added+'行'+(upd ? '・上書き '+upd+'行' : '')+(fill ? '・出荷先センターを入れた '+fill+'行' : '')+'('+months.join('・')+')'+(dup ? '・取り込み済み '+dup+'行' : '') });
   c.msg = !okAll ? '⚠️ 一部の月を保存できませんでした' : (c.kind==='inb' || c.kind==='ship') ? '「'+file.name+'」を取り込みました: 新しい行 '+added+'行・上書き '+upd+'行('+months.join('・')+')'+(mapped.skipped ? '。仕入先などが空の '+mapped.skipped+'行は入れていません' : '')+(remN ? '。前に入っていた仕入先が空の '+remN+'行を消しました' : '')+(dupFix ? '。だぶっていた古い行 '+dupFix+'行をまとめました' : '') : added ? '「'+file.name+'」から '+added+'行を取り込みました('+months.join('・')+')'+(dup ? '。前に取り込んだ '+dup+'行は入れていません' : '')+(fill ? '。前に取り込んだ '+fill+'行に出荷先センターを入れました' : '') : fill ? '「'+file.name+'」は取り込み済みでした。前に取り込んだ '+fill+'行に出荷先センターを入れました' : '「'+file.name+'」は全部取り込み済みでした('+dup+'行)。何も足していません';
+  c.msg += setChkMsg;
   showToast(c.msg);
   c.file = null; c.data = null; if(state.cdCache) Object.keys(state.cdCache).forEach(function(k){ if(k.indexOf('client-data:')===0) delete state.cdCache[k]; });
   c.month = months.slice(-1)[0] || c.month; c.forceMap = false;
@@ -10421,7 +10433,7 @@ function clientQ(v){ return typeof v==='number' ? v : (clientNum(v)||0); }
    作る数は取込ごと・完成品ごとに doc.setEdits「取込ID|セット品番」= { qty: 作る数 }。
    行に当てて返す(r.done・直した setQty と部品の数・r.setOrig = 元のセット数)。数量は指示(PO)の順に割り振り、増えた分は最後の指示に足す */
 function clientSetApply(doc){
-  var rows = (doc && doc.rows) || [], edits = (doc && doc.setEdits) || {}, dones = (doc && doc.setDone) || {}, groups = {};
+  var rows = (doc && doc.rows) || [], edits = (doc && doc.setEdits) || {}, dones = (doc && doc.setDone) || {}, groups = {}, perFix = (doc && doc.setPerFix) || {};
   // 割り振りは指示の1行(部品の行のまとまり)ごと。同じ伝票に同じセットが2行あっても、それぞれに割り振る(2026-11-19。前は伝票ごとで、直すと倍になった)
   var LS = clientSetLineStarts(rows), lid = [], cur = -1;
   rows.forEach(function(r, i){ if(LS[i]) cur = i; lid[i] = 'L'+cur; });
@@ -10434,8 +10446,11 @@ function clientSetApply(doc){
     var G = groups[gk], e = edits[gk], left = e && typeof e.qty==='number' ? e.qty : null; G.to = {};
     G.order.forEach(function(k, i){ if(left===null){ G.to[k] = G.q[k]; return; } var n = i===G.order.length-1 ? left : Math.min(left, G.q[k]); G.to[k] = n; left -= n; });
   });
-  return rows.map(function(r, i){
-    if(!r.setCode) return r;
+  return rows.map(function(r0, i){
+    if(!r0.setCode) return r0;
+    // 部品の数(1セットあたり)を直したセット(2026-11-30): doc.setPerFix「取込ID|セット品番」= { 部品品番: 1セットの部品数 }。r.perOrig = 指示書の数
+    var r = r0, fx = perFix[(r0.imp||'')+'|'+r0.setCode], fp = fx && r0.partCode ? fx[r0.partCode] : undefined;
+    if(typeof fp==='number'){ r = Object.assign({}, r0, { partPer: fp, partQty: fp * clientQ(r0.setQty), perOrig: clientSetPerOf(r0) }); }
     var gk = (r.imp||'')+'|'+r.setCode, k = lid[i], oq = groups[gk].q[k], nq = groups[gk].to[k];
     var x = Object.assign({}, r, { setOrig: oq, done: dones[(r.imp||'')+'|'+(r.no||'')] || '' });
     if(nq!==oq){
@@ -11070,6 +11085,88 @@ function clientSetLineStarts(rows){
 }
 /* 部品の欄が「単品商品です」など、品番でないもの(部品の無い単品。2026-11-17) */
 function clientSetNoPart(code){ return !/\d{4,}/.test(String(code||'')); }
+/* 指示書の行の、1セットに使う部品の数 */
+function clientSetPerOf(r){
+  if(typeof r.partPer==='number') return r.partPer;
+  var p = clientNum(r.partPer); if(p) return p;
+  var sq = clientQ(r.setQty); return sq>0 ? clientQ(r.partQty) / sq : clientQ(r.partQty);
+}
+/* セットの構成部品マスタ(荷主ごと。2026-11-30)。kv「client-setbom:荷主ID」= { sets: { セット品番: { name, parts: { 部品品番: 1セットの部品数 }, at, by } } }。
+   荷主の指示書の部品の数がときどき違う(「×2」なのに 4 など)ため、取込ごとにマスタとセットの名前の数で確かめる */
+function clientSetBomKey(id){ return 'client-setbom:'+id; }
+function clientSetBom(id){ return clientOnce(clientSetBomKey(id), function(){ return { sets: {} }; }); }
+/* 名前に書いてある数(「×2」「3個セット」「6本」「8P」)。無ければ 0 */
+function clientSetNameCount(name){
+  var t = String(name||'').split(' | ')[0], m;
+  try{ t = t.normalize('NFKC'); }catch(e){}
+  if((m = t.match(/(\d+)\s*(?:個|本|袋|枚|箱|缶|瓶|点|P)?\s*セット/i))) return Number(m[1]);
+  if((m = t.match(/[×xX*]\s*(\d+)(?!\s*(?:\d|\.|ml|g\b|kg|l\b|cm|mm|粒|錠))/i))) return Number(m[1]);
+  if((m = t.match(/(\d+)\s*本(?!\s*入)/))) return Number(m[1]);
+  if((m = t.match(/(\d+)\s*P(?![a-z])/))) return Number(m[1]);
+  return 0;
+}
+function clientSetSameParts(a, b){
+  var ka = Object.keys(a||{}), kb = Object.keys(b||{});
+  return ka.length===kb.length && ka.every(function(k){ return b[k]!==undefined && Number(b[k])===Number(a[k]); });
+}
+/* 1つの取込の行から、セットごとに部品の数を確かめる。kind: ok = マスタと同じ / master = マスタと違う / name = 名前の数と違う(マスタ無し) / new = 初めて(マスタ無し・違いは見つからない) */
+function clientSetCheck(rows, bom){
+  var sets = (bom && bom.sets) || {}, by = {}, order = [], LS = clientSetLineStarts(rows);
+  (rows||[]).forEach(function(r, i){
+    if(!r.setCode || !r.partCode || clientSetNoPart(r.partCode)) return;
+    var S = by[r.setCode];
+    if(!S){ S = by[r.setCode] = { code: r.setCode, name: String(r.setName||'').split(' | ')[0], parts: {}, orig: {}, partNames: {}, fixed: false, lines: 0 }; order.push(r.setCode); }
+    if(LS[i]) S.lines++;
+    if(S.lines>1) return; // 最初の指示の部品で見る
+    S.parts[r.partCode] = clientSetPerOf(r); S.partNames[r.partCode] = r.partName || '';
+    S.orig[r.partCode] = r.perOrig!==undefined ? r.perOrig : S.parts[r.partCode];
+    if(r.perOrig!==undefined) S.fixed = true;
+  });
+  return order.map(function(code){
+    var S = by[code], M = sets[code], pc = Object.keys(S.parts), nameN = clientSetNameCount(S.name), expName = null;
+    if(pc.length===1 && nameN){ var pn = clientSetNameCount(S.partNames[pc[0]]) || 1; if(nameN % pn===0){ expName = {}; expName[pc[0]] = nameN / pn; } }
+    S.master = M ? M.parts : null; S.nameN = nameN;
+    if(M) S.kind = clientSetSameParts(S.parts, M.parts) ? 'ok' : 'master';
+    else S.kind = expName && !clientSetSameParts(S.parts, expName) ? 'name' : 'new';
+    S.expect = S.kind==='master' ? M.parts : S.kind==='name' ? expName : null;
+    S.canFix = !!S.expect && Object.keys(S.expect).sort().join('|')===pc.slice().sort().join('|'); // 部品が同じで数だけ違う
+    return S;
+  });
+}
+/* マスタに入れる・直す。entries: [{ code, name, parts }] */
+async function clientSetBomPut(clientId, entries, by){
+  var key = clientSetBomKey(clientId), now = new Date().toISOString();
+  var r = await tpickKvUpdate(key, function(cur){ cur.sets = cur.sets || {}; entries.forEach(function(e){ cur.sets[e.code] = { name: e.name || '', parts: e.parts, at: now, by: by || '' }; }); cur.at = now; return cur; });
+  if(r.ok) (state.cdCache || (state.cdCache = {}))[key] = { v: r.value, saved: true };
+  return r.ok;
+}
+/* セット指示書のページの「部品の数の確かめ」 */
+function clientSetCheckHtml(cl, S){
+  if(!S.mode || !S.rows) return '';
+  var bom = clientSetBom(cl.id);
+  if(!bom) return '<div class="ch-note" style="margin:0 0 10px;">部品の数を確かめています…</div>';
+  var L = clientSetCheck(S.rows, bom), bad = L.filter(function(x){ return x.kind==='master' || x.kind==='name'; }), nw = L.filter(function(x){ return x.kind==='new'; }), fixed = L.filter(function(x){ return x.fixed; });
+  if(!L.length) return '';
+  var partsTxt = function(x, parts){ return Object.keys(parts||{}).map(function(k){ return esc(clientSetShortName(x.partNames[k] || k))+' <b>×'+formatNum(parts[k])+'</b>'; }).join('<br>'); };
+  var nM = Object.keys(bom.sets || {}).length;
+  var head = '<div style="font-weight:700;margin:0 0 6px;">🔎 部品の数の確かめ <span class="ch-note" style="font-weight:400;">'+
+    'マスタと同じ '+L.filter(function(x){ return x.kind==='ok'; }).length+' ・ '+(bad.length ? '<b style="color:#B42318;">違うかもしれない '+bad.length+'</b>' : '違うもの 0')+' ・ 初めて '+nw.length+(fixed.length ? ' ・ 直した '+fixed.length : '')+'</span></div>';
+  var badTbl = bad.length ? '<div style="overflow:auto;"><table class="report-table" style="font-size:13px;background:#fff;"><thead><tr><th>セット</th><th>指示書の部品の数</th><th>正しそうな数</th><th>わけ</th><th></th></tr></thead><tbody>'+
+    bad.map(function(x){ return '<tr><td><b>'+esc(clientSetShortName(x.name) || x.code)+'</b><div class="sk-minor">'+esc(x.code)+'</div></td><td style="color:#B42318;">'+partsTxt(x, x.parts)+'</td><td>'+partsTxt(x, x.expect)+'</td>'+
+      '<td>'+(x.kind==='master' ? '構成部品マスタと違う' : '名前の数(×'+formatNum(x.nameN)+')と違う')+'</td>'+
+      '<td style="white-space:nowrap;">'+(x.canFix ? '<button type="button" class="ll-btn" data-setchk-fix="'+esc(x.code)+'">正しそうな数に直す</button> ' : '')+'<button type="button" class="ll-btn" style="color:var(--slate-600);" data-setchk-accept="'+esc(x.code)+'">指示書のとおり(マスタも)</button></td></tr>'; }).join('')+
+    '</tbody></table></div>' : '';
+  var fixedTxt = fixed.length ? '<div class="ch-note" style="margin-top:6px;">直したセット: '+fixed.map(function(x){ return esc(clientSetShortName(x.name) || x.code)+'(指示書 '+Object.keys(x.orig).map(function(k){ return '×'+formatNum(x.orig[k]); }).join('・')+' → '+Object.keys(x.parts).map(function(k){ return '×'+formatNum(x.parts[k]); }).join('・')+') <button type="button" class="vc-manage-toggle-btn" data-setchk-undo="'+esc(x.code)+'">元に戻す</button>'; }).join(' ・ ')+'</div>' : '';
+  var newTxt = nw.length ? '<div class="ch-row" style="margin-top:6px;align-items:center;"><span class="ch-note">初めてのセット '+nw.length+'件(名前の数とも合っているか、名前に数がありません)</span><button type="button" class="ll-btn" data-setchk-addnew="1">この '+nw.length+'件を構成部品マスタに入れる</button></div>' : '';
+  var masterList = '<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:12.5px;">この荷主の構成部品マスタ('+nM+'件)</summary>'+
+    (nM ? '<div style="overflow:auto;max-height:320px;margin-top:6px;"><table class="report-table" style="font-size:12.5px;background:#fff;"><thead><tr><th>セット</th><th>部品・1セットの数</th><th>入れた日</th><th></th></tr></thead><tbody>'+
+      Object.keys(bom.sets).sort(function(a, b){ var x = bom.sets[a].name || a, y = bom.sets[b].name || b; return x < y ? -1 : x > y ? 1 : 0; }).map(function(k){ var e = bom.sets[k];
+        return '<tr><td>'+esc(clientSetShortName(e.name) || k)+'<div class="sk-minor">'+esc(k)+'</div></td><td>'+Object.keys(e.parts||{}).map(function(pc){ return esc(pc)+' <b>×'+formatNum(e.parts[pc])+'</b>'; }).join('<br>')+'</td><td class="sk-minor">'+esc(String(e.at||'').slice(0,10))+'</td><td><button type="button" class="log-stop-btn" data-setchk-del="'+esc(k)+'">消す</button></td></tr>'; }).join('')+
+      '</tbody></table></div>' : '<div class="ch-note" style="margin-top:6px;">まだありません。初めてのセットは、指示書を取り込むと自動で入ります。</div>')+'</details>';
+  var col = bad.length ? 'border:2px solid #FDA29B;background:#FEF3F2;' : 'border:1px solid #ABEFC6;background:#F6FEF9;';
+  return '<div style="'+col+'border-radius:10px;padding:10px 12px;margin:0 0 10px;">'+head+badTbl+fixedTxt+newTxt+masterList+
+    '<div class="pool-hint" style="margin-top:6px;">荷主の指示書の部品の数がときどき違うため、構成部品マスタ(一度確かめたセット)とセットの名前の数(「×2」「3個セット」「6本」「8P」)で確かめています。直した数は、この取込の指示書・使うもの・センターの札に入ります。</div></div>';
+}
 function clientSetTotals(rows, from, to){
   var fin = {}, parts = {}, comp = {}, needBom = [], LS = clientSetLineStarts(rows);
   (rows||[]).forEach(function(r, ri){
@@ -11122,8 +11219,8 @@ function clientSetSel(cl){
     });
   });
   imps.sort(function(a, b){ return a.at < b.at ? 1 : -1; });
-  var mode = c.setImp===undefined ? (imps.length ? imps[0].id : '') : c.setImp; // '' = 作業日の範囲
-  if(mode && !imps.some(function(i){ return i.id===mode; })) mode = imps.length ? imps[0].id : '';
+  // 選ぶのは取り込んだファイルだけ(2026-11-30。前は「作業日の範囲で選ぶ」もあり、日付の選ぶ所が2つでややこしかった)。'' = 取込が無い
+  var mode = c.setImp && imps.some(function(i){ return i.id===c.setImp; }) ? c.setImp : (imps.length ? imps[0].id : '');
   // 完了済み・未完了で分ける(2026-11-06)。'' = 全部 / 'undone' = 完了日の無い伝票 / 'done' = 完了日の入った伝票
   var df = c.setDoneFilter || '', dfOk = function(r){ return !r.setCode || !df || (df==='done' ? !!r.done : !r.done); };
   var from = c.setFrom || todayStr(), to = c.setTo || from, T, label, shown0 = function(r){ return !r.setCode || !r.done || inP(r.done); }, shown = function(r){ return shown0(r) && dfOk(r); }, otherSlips = {};
@@ -11147,7 +11244,7 @@ function clientSetSel(cl){
     if(slips.indexOf(sl)===-1) slips.push(sl);
   });
   if(df) label += df==='done' ? '(完了済みだけ)' : '(未完了だけ)';
-  return { month: month, data: data, imps: imps, mode: mode, from: from, to: to, T: T, label: label, slips: slips, df: df, P: P, docMonth: mode ? impDoc[mode] : month, otherCount: Object.keys(otherSlips).length };
+  return { month: month, data: data, imps: imps, mode: mode, from: from, to: to, T: T, label: label, slips: slips, df: df, P: P, docMonth: mode ? impDoc[mode] : month, otherCount: Object.keys(otherSlips).length, rows: mode ? impRows[mode] : null };
 }
 function renderClientSetSheet(cl){
   var c = clientDataState();
@@ -11163,9 +11260,8 @@ function renderClientSetSheet(cl){
     (list.map(function(x){ var j = clientJan(x.code); return '<tr><td><b>'+esc(x.code)+'</b></td><td>'+esc(nameOf(x.code, x.name))+'</td><td class="num"><b>'+formatNum(x.qty)+'</b></td><td>'+(j ? esc(j) : '<span class="sk-minor">JAN なし</span>')+'</td></tr>'; }).join('') || '<tr><td colspan="4" class="empty-note">ありません</td></tr>')+'</tbody>'); };
   var orderTbl = '<div style="overflow:auto;max-height:560px;" data-keep-scroll="setOrder">'+clientSetOrderTable(T, nameOf, false, !!S.mode && !S.otherCount && !S.df)+'</div>';
   var nDone = S.slips.filter(function(x){ return x.done; }).length, qUndone = S.slips.reduce(function(a, x){ return a + (x.done ? 0 : x.qty); }, 0);
-  var slipView = !S.mode ? '<div class="pool-hint" style="margin:0 0 8px;">完了日は、「どの指示書で作るか」で取込を選ぶと入れられます。</div>' :
-    '<div class="ch-row" style="margin:0 0 8px;"><span class="ch-note">完了 <b>'+nDone+'</b> / '+S.slips.length+'伝票 ・ 未完了 <b>'+formatNum(qUndone)+'</b>個(未完了は請求に入りません)</span>'+
-      '<label class="ch-field"><span>完了日</span><input type="date" id="chSetBulkDate" value="'+esc(c.setBulkDate || todayStr())+'"></label><button type="button" class="ll-btn" id="chSetBulk"'+(nDone===S.slips.length ? ' disabled' : '')+'>未完了を全部この日で完了にする</button></div>'+
+  var slipView = !S.mode ? '<div class="pool-hint" style="margin:0 0 8px;">取り込んだファイルがありません。</div>' :
+    '<div class="ch-row" style="margin:0 0 8px;"><span class="ch-note">完了 <b>'+nDone+'</b> / '+S.slips.length+'伝票 ・ 未完了 <b>'+formatNum(qUndone)+'</b>個(未完了は請求に入りません)。1伝票ずつはここで、まとめては上の「✅ 未完了を完了にする」で入れます</span></div>'+
     '<div style="overflow:auto;max-height:520px;" data-keep-scroll="setSlips"><table class="report-table" style="font-size:13px;"><thead><tr><th>伝票(指示番号・PO)</th><th>作業日</th><th class="num">品番</th><th class="num">個数</th><th>完了日</th></tr></thead><tbody>'+
     (S.slips.map(function(x){ return '<tr><td><b>'+esc(x.no || '(番号なし)')+'</b></td><td>'+esc(String(x.date).replace(/-/g,'/'))+'</td><td class="num">'+formatNum(x.codes)+'</td><td class="num">'+formatNum(x.qty)+'</td><td><input type="date" data-set-done="'+esc(x.no)+'" value="'+esc(x.done)+'" style="width:140px;"></td></tr>'; }).join('') || '<tr><td colspan="5" class="empty-note">ありません</td></tr>')+'</tbody></table></div>';
   // 出荷先センターごと(2026-11-04): 組んだらその場でセンターの箱へ入れるための一覧
@@ -11178,9 +11274,7 @@ function renderClientSetSheet(cl){
   var fileList = '<div style="overflow:auto;"><table class="report-table" style="font-size:13px;"><thead><tr><th></th><th>取込</th><th>ファイル</th><th class="num">伝票</th><th class="num">作る数</th><th>完了</th><th></th></tr></thead><tbody>'+
     (perImp.map(function(x){ var on = x.id===S.mode;
       return '<tr data-setimp-sel="'+esc(x.id)+'" style="cursor:pointer;'+(on ? 'background:rgba(99,102,241,.12);font-weight:700;' : '')+'"><td><input type="radio" name="chSetImpSel"'+(on ? ' checked' : '')+' tabindex="-1"></td><td>'+esc(fmtDateTime(x.at))+'</td><td>'+esc(x.file)+'</td><td class="num">'+formatNum(x.allSlips)+'</td><td class="num">'+formatNum(x.qty)+'</td><td>'+stPill(x)+' <span class="sk-minor">'+(x.allSlips - x.undone)+' / '+x.allSlips+'</span></td><td><button type="button" class="log-stop-btn" style="white-space:nowrap;" data-setimp-del="'+esc(x.id)+'" title="この指示書(取り込んだファイル)を消します">削除</button></td></tr>'; }).join('') || '<tr><td colspan="7" class="empty-note">この月の取込はありません</td></tr>')+
-    '</tbody></table></div>'+
-    '<div style="margin-top:6px;font-size:12px;">'+(S.mode ? '<button type="button" class="vc-manage-toggle-btn" data-setimp-sel="">ファイルではなく、作業日の範囲で選ぶ</button>'
-      : '<b>作業日の範囲で選んでいます</b> <label class="ch-field" style="display:inline-flex;"><span>から</span><input type="date" id="chSetFrom" value="'+esc(S.from)+'"></label> <label class="ch-field" style="display:inline-flex;"><span>まで</span><input type="date" id="chSetTo" value="'+esc(S.to)+'"></label>'+(perImp.length ? ' <button type="button" class="vc-manage-toggle-btn" data-setimp-sel="'+esc(perImp[0].id)+'">ファイルで選ぶ</button>' : ''))+'</div>';
+    '</tbody></table></div>';
   var cur = perImp.filter(function(x){ return x.id===S.mode; })[0];
   var dfSw = '<div class="sub-switch" style="margin:0;">'+[['','全部'],['undone','未完了だけ'],['done','完了済みだけ']].map(function(x){ return '<button type="button" class="sub-switch-btn'+(S.df===x[0] ? ' active' : '')+'" data-set-df="'+x[0]+'">'+esc(x[1])+'</button>'; }).join('')+'</div>';
   var stepBox = 'border:1px solid var(--slate-200,#e4e7ec);border-radius:10px;padding:12px 14px;margin:0 0 12px;';
@@ -11188,9 +11282,9 @@ function renderClientSetSheet(cl){
   return '<div class="panel">'+
     '<div class="panel-title">セット指示書の作り直し</div>'+
     '<div style="'+stepBox+'">'+stepHead(1, '取り込んだファイルを選ぶ')+
-      '<div class="ch-row" style="margin-bottom:8px;"><label class="ch-field"><span>月(完了日で絞ります。未完了も出ます)</span><input type="month" id="chSetMonth" value="'+esc(S.month)+'"></label></div>'+
+      '<div class="ch-row" style="margin-bottom:8px;"><label class="ch-field"><span>月(その月に完了した指示書と、まだ完了していない指示書が出ます)</span><input type="month" id="chSetMonth" value="'+esc(S.month)+'"></label></div>'+
       fileList+'</div>'+
-    '<div style="'+stepBox+'">'+stepHead(2, esc(cur ? cur.file : S.label)+' を出す')+
+    '<div style="'+stepBox+'">'+stepHead(2, esc(cur ? cur.file : S.label)+' を出す')+clientSetCheckHtml(cl, S)+
       '<div class="ch-row" style="margin:0 0 8px;align-items:center;"><span class="ch-note">出すもの</span>'+dfSw+
         (S.df ? '<span class="ch-note">'+(S.df==='done' ? '完了済み' : '未完了')+'の伝票だけを出します'+(S.mode ? '(作る数は「全部」で直します)' : '')+'</span>' : '')+'</div>'+
       '<div class="ch-row" style="margin-bottom:6px;">'+
@@ -11741,6 +11835,44 @@ function bindClientHub(){
     if(v!==null && (!(v>=0) || Math.floor(v)!==v)){ showToast('作る数は 0 以上の整数で入れてください'); render(); return; }
     setEdit(function(cur, imp){ cur.setEdits = cur.setEdits || {}; if(v===null) delete cur.setEdits[imp+'|'+code]; else cur.setEdits[imp+'|'+code] = { qty: v }; }, code, v===null ? '作る数を元に戻した' : '作る数 '+v);
   }); });
+  // 部品の数の確かめ(2026-11-30)
+  var chkOf = function(code){ var S = clientSetSel(cl), bom = clientSetBom(cl.id); if(!S || !S.rows || !bom) return null; return clientSetCheck(S.rows, bom).filter(function(x){ return x.code===code; })[0] || null; };
+  document.querySelectorAll('[data-setchk-fix]').forEach(function(el){ el.addEventListener('click', async function(){
+    var x = chkOf(el.getAttribute('data-setchk-fix')); if(!x || !x.canFix) return;
+    el.disabled = true;
+    await setEdit(function(cur, imp){ cur.setPerFix = cur.setPerFix || {}; cur.setPerFix[imp+'|'+x.code] = x.expect; }, x.code, '部品の数を直した '+JSON.stringify(x.expect));
+    if(x.kind==='name') await clientSetBomPut(cl.id, [{ code: x.code, name: x.name, parts: x.expect }], '名前の数で直したとき');
+    showToast('「'+(clientSetShortName(x.name) || x.code)+'」の部品の数を直しました'); render();
+  }); });
+  document.querySelectorAll('[data-setchk-accept]').forEach(function(el){ el.addEventListener('click', async function(){
+    var x = chkOf(el.getAttribute('data-setchk-accept')); if(!x) return;
+    if(!await appConfirm('「'+(clientSetShortName(x.name) || x.code)+'」は指示書のとおり('+Object.keys(x.orig).map(function(k){ return '×'+x.orig[k]; }).join('・')+')で作り、構成部品マスタもこの数にします。よろしいですか?')) return;
+    el.disabled = true;
+    if(x.fixed) await setEdit(function(cur, imp){ if(cur.setPerFix) delete cur.setPerFix[imp+'|'+x.code]; }, x.code, '部品の数を指示書のとおりに戻した');
+    var ok = await clientSetBomPut(cl.id, [{ code: x.code, name: x.name, parts: x.orig }], '指示書のとおりにしたとき');
+    showToast(ok ? '構成部品マスタを指示書のとおりにしました' : '⚠️ 保存できませんでした'); render();
+  }); });
+  document.querySelectorAll('[data-setchk-undo]').forEach(function(el){ el.addEventListener('click', async function(){
+    var code = el.getAttribute('data-setchk-undo'); el.disabled = true;
+    await setEdit(function(cur, imp){ if(cur.setPerFix) delete cur.setPerFix[imp+'|'+code]; }, code, '部品の数を指示書のとおりに戻した');
+  }); });
+  document.querySelectorAll('[data-setchk-addnew]').forEach(function(el){ el.addEventListener('click', async function(){
+    var S = clientSetSel(cl), bom = clientSetBom(cl.id); if(!S || !S.rows || !bom) return;
+    var nw = clientSetCheck(S.rows, bom).filter(function(x){ return x.kind==='new'; }); if(!nw.length) return;
+    el.disabled = true;
+    var ok = await clientSetBomPut(cl.id, nw.map(function(x){ return { code: x.code, name: x.name, parts: x.orig }; }), '指示書から(手で)');
+    if(ok) await appendAuditLog({ action:'荷主のセット構成部品マスタに入れた', target: cl.name, before:null, after: nw.length+'件' });
+    showToast(ok ? nw.length+'件を構成部品マスタに入れました' : '⚠️ 保存できませんでした'); render();
+  }); });
+  document.querySelectorAll('[data-setchk-del]').forEach(function(el){ el.addEventListener('click', async function(){
+    var code = el.getAttribute('data-setchk-del'), bom = clientSetBom(cl.id), e = bom && bom.sets && bom.sets[code]; if(!e) return;
+    if(!await appConfirm('構成部品マスタから「'+(clientSetShortName(e.name) || code)+'」を消しますか?(次に取り込んだときは、初めてのセットとして入ります)')) return;
+    var key = clientSetBomKey(cl.id), r = await tpickKvUpdate(key, function(cur){ cur.sets = cur.sets || {}; delete cur.sets[code]; return cur; });
+    if(!r.ok){ showToast('⚠️ 保存できませんでした'); return; }
+    (state.cdCache || (state.cdCache = {}))[key] = { v: r.value, saved: true };
+    await appendAuditLog({ action:'荷主のセット構成部品マスタから消した', target: cl.name+' / '+code, before:null, after:null });
+    render();
+  }); });
   var sbd = document.getElementById('chSetBulkDate'); if(sbd) sbd.addEventListener('change', function(){ c.setBulkDate = sbd.value; });
   var sbk = document.getElementById('chSetBulk');
   if(sbk) sbk.addEventListener('click', async function(){
@@ -12221,7 +12353,8 @@ function renderTpickListModal(m){
     var imp = impById[g.iid], isCur = !!(myLog && myLog.wvImportId===g.iid);
     var rowsN = g.bs.reduce(function(a, b){ return a + b.items.length; }, 0), qtyN = g.bs.reduce(function(a, b){ return a + b.qty; }, 0);
     return '<div class="tpick-imp'+(isCur ? ' is-cur' : '')+'">'+
-      '<div class="tpick-imp-head"><div><b>📄 取込'+(gi+1)+' ・ '+esc(imp ? fmtClock(imp.importedAt) : '')+'</b> <span class="muted">'+esc((imp && imp.fileName) || g.bs[0].fileName || '')+(imp && imp.carryNo ? ' 枝番'+imp.carryNo : '')+'</span>'+
+      '<div class="tpick-imp-head"><div><b style="font-size:17px;">📄 取込'+((imp && wvImportNo(imp)) || (gi+1))+' ・ '+esc(imp ? fmtClock(imp.importedAt)+'に取込' : '')+'</b>'+(imp && imp.carryNo ? ' <span class="st-label is-orange">前日から繰越</span>' : '')+
+        ' <span class="muted" style="font-size:11px;">'+esc(wvImportFileShort((imp && imp.fileName) || g.bs[0].fileName || ''))+'</span>'+
         '<div class="muted" style="font-size:12px;">'+g.bs.length+'番号 ・ '+rowsN+'行 ・ '+formatNum(qtyN)+'個</div></div>'+
         (myLog ? (isCur ? '<span class="st-label is-blue">いま作業中の取込</span>' : '<button type="button" class="ll-btn" data-tpick-imp="'+esc(g.iid)+'">この取込を作業する</button>') : '')+'</div>'+
       g.bs.map(rowOf).join('')+'</div>';
@@ -20989,6 +21122,9 @@ function renderCsvImportPanel(){
     return '<td class="num" title="作業記録で、この取込に結び付いた時間の合計'+(s.inferredMin ? '(うち '+Math.round(s.inferredMin)+'分は、取込を選ばずに始めた記録。この日のこの作業の取込が1つだけなので、この取込の分として数えています)' : '')+'">'+h.toFixed(1)+'人時・'+Object.keys(s.staff).length+'人'+(s.inferredMin ? '<div class="sk-minor">推定を含む</div>' : '')+'</td>'+
       '<td class="num">'+(q>0 && s.min>=5 ? (q/h).toFixed(1)+esc(basisUnitLabel(basis, imp.taskKind==='vc'))+'/人時' : '')+'</td>';
   };
+  // 取込の呼び名(作業ごとに 取込1・取込2…。作業記録・トータルピッキングと同じ。2026-11-27)
+  var wvNoOf = {}, wvNoCnt = {};
+  wvActiveImports(wvViewData).slice().sort(function(a,b){ return new Date(a.importedAt) - new Date(b.importedAt); }).forEach(function(i){ wvNoCnt[i.taskId] = (wvNoCnt[i.taskId]||0) + 1; wvNoOf[i.id] = wvNoCnt[i.taskId]; });
   var wvImportRows = wvActiveImports(wvViewData).slice().sort(function(a,b){
     return new Date(b.importedAt) - new Date(a.importedAt);
   }).map(function(imp){
@@ -20997,7 +21133,7 @@ function renderCsvImportPanel(){
     var todayBtn = !isViewingToday ? '<button type="button" class="add-btn" data-wv-import-move-today="'+imp.id+'" style="padding:4px 10px;font-size:12px;">今日の作業に変更</button> ' : '';
     return '<tr>'+
       '<td>'+fmtClock(imp.importedAt)+'</td>'+
-      '<td>'+esc(imp.fileName)+(imp.carryNo ? ' <span class="st-label is-orange" title="前の日から繰り越した取込">繰越 '+esc((imp.carriedFrom||[]).map(function(d){ return parseInt(d.slice(5,7),10)+'/'+parseInt(d.slice(8),10); }).join('→'))+' から ・ 枝番'+imp.carryNo+'</span>' : '')+'</td>'+
+      '<td><b>取込'+(wvNoOf[imp.id]||'')+'</b> <span class="sk-minor">'+esc(wvImportFileShort(imp.fileName))+'</span>'+(imp.carryNo ? ' <span class="st-label is-orange" title="前の日から繰り越した取込">繰越 '+esc((imp.carriedFrom||[]).map(function(d){ return parseInt(d.slice(5,7),10)+'/'+parseInt(d.slice(8),10); }).join('→'))+' から ・ 枝番'+imp.carryNo+'</span>' : '')+'</td>'+
       '<td><span class="task-color-dot" style="background:'+(t.color||'#999')+'"></span> '+esc(t.name)+'</td>'+
       '<td class="num">'+lbl+' '+formatNum(imp.primaryCount)+'</td>'+
       '<td class="num">明細'+formatNum(imp.lineCount)+'</td>'+
@@ -24541,7 +24677,10 @@ async function taskUndoApply(u){
    作業を始めるとき、その日にその作業へ取り込んだ CSV(作業量CSV取込)を選んで、記録(log.wvImportId)に結び付ける。
    取込が1つだけなら自動で結び付け、2つ以上なら選ぶ画面を出す。取込ごとの時間・速さと、作業者ごとのデータ(CSV)に使う。
    結び付いていない記録でも、その日のその作業の取込が1つだけなら、その取込の分として数える(推定) */
-function wvImportLabel(imp){ return (fmtClock(imp.importedAt)+' '+(imp.fileName||'')+(imp.carryNo ? ' 枝番'+imp.carryNo : '')).trim(); }
+/* 取込の呼び名(2026-11-27): ファイル名(ロジザードの CS03002_英数字.csv)は見分けにくいので、その日のその作業の何回目か・時刻・量で呼ぶ */
+function wvImportNo(imp){ var c = wvPickCandidates(imp.taskId), i = c.findIndex(function(x){ return x.id===imp.id; }); return i>=0 ? i+1 : null; }
+function wvImportFileShort(name){ var n = String(name||''); var m = n.match(/^(.*?)_[0-9a-f]{8}-[0-9a-f-]{20,}\s*(\(\d+\))?(\.csv)?$/i); return m ? m[1] : n; }
+function wvImportLabel(imp){ var n = wvImportNo(imp); return ((n ? '取込'+n+' ' : '')+fmtClock(imp.importedAt)+'('+wvImportQtyText(imp)+')'+(imp.carryNo ? ' 前日から繰越' : '')).trim(); }
 function wvPickCandidates(taskId){
   var wv = state.workVolume;
   if(!wv || isUnverified(wv)) return [];
@@ -24580,7 +24719,7 @@ function renderWvImportPickModal(m){
           var n = nowLogs.filter(function(l){ return l.wvImportId===imp.id && l.staffId!==state.activeStaffId; }).length;
           return '<button type="button" class="ll-btn" data-wv-pick="'+esc(imp.id)+'" style="text-align:left;padding:14px 16px;font-size:16px;border-radius:14px;'+(imp.id===cur ? 'border:2px solid #4338CA;' : '')+'">'+
             (imp.id===cur ? '<span class="st-label is-blue" style="margin-right:6px;">今の取込</span>' : '')+
-            '<b>'+esc(fmtClock(imp.importedAt))+'</b> '+esc(imp.fileName||'')+(imp.carryNo ? ' <span class="muted" style="font-size:12px;">枝番'+imp.carryNo+'</span>' : '')+
+            '<b>取込'+(wvImportNo(imp)||'')+' ・ '+esc(fmtClock(imp.importedAt))+'に取込</b>'+(imp.carryNo ? ' <span class="st-label is-orange">前日から繰越</span>' : '')+' <span class="muted" style="font-size:11px;">'+esc(wvImportFileShort(imp.fileName))+'</span>'+
             '<div class="muted" style="font-size:13px;margin-top:2px;">'+esc(wvImportQtyText(imp))+(n ? ' ・ <b style="color:#067647;">'+n+'人が作業中</b>' : '')+'</div></button>';
         }).join('')+
       '</div>'+

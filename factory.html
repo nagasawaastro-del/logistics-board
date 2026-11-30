@@ -353,6 +353,9 @@ const C_DARK = {
   redDim: '#401618',
 };
 const C = THEME === 'dark' ? C_DARK : C_LIGHT;
+/* 商品コード(生産管理では品物を商品コードで見分けるので、商品名の前に必ず出す。2026-11-30) */
+function PCode({ p, block }) { return p && p.productCode ? <span className="fm-mono" style={{ fontSize: 11, color: C.textFaint, marginRight: block ? 0 : 6, fontWeight: 400, display: block ? 'block' : 'inline', whiteSpace: 'nowrap' }}>{p.productCode}</span> : null; }
+function pcodeTxt(p) { return p && p.productCode ? p.productCode + ' ' : ''; }
 const ACCENT = THEME === 'dark' ? '#6366f1' : '#4F46E5';
 const toggleTheme = () => { try { localStorage.setItem('ll-theme', THEME === 'dark' ? 'light' : 'dark'); } catch (e) {} location.reload(); };
 
@@ -1330,7 +1333,7 @@ function DashboardTab({ data, lineById, orderById, lotById, orderStats, salesOrd
                   {unplannedOrders.map((so) => (
                     <div key={so.id} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, background: C.panelAlt, borderRadius: 6, padding: '6px 10px', flexWrap: 'wrap' }}>
                       <span style={{ fontWeight: 600 }}>{so.orderNo}</span>
-                      <span style={{ color: C.textDim }}>{so.customerName} / {so.productName}</span>
+                      <span style={{ color: C.textDim }}>{so.customerName} / <PCode p={productById(so.productId)} />{so.productName}</span>
                       <span className="fm-mono" style={{ marginLeft: 'auto', fontSize: 11, color: C.textFaint }}>納期 {so.dueDate}</span>
                       {makePlanFor && <button type="button" onClick={() => makePlanFor(so.id)} style={{ fontSize: 12, padding: '3px 10px', borderRadius: 8, border: `1px solid ${C.teal}`, background: 'transparent', color: C.teal, cursor: 'pointer' }}>計画を作る</button>}
                     </div>
@@ -1345,7 +1348,7 @@ function DashboardTab({ data, lineById, orderById, lotById, orderStats, salesOrd
                   {behindPlans.map(({ o, st, pc }) => (
                     <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, background: 'rgba(224,90,90,0.08)', borderRadius: 6, padding: '6px 10px', flexWrap: 'wrap' }}>
                       <span style={{ fontWeight: 600 }}>{o.planNo}</span>
-                      <span style={{ color: C.textDim }}>{o.productName}</span>
+                      <span style={{ color: C.textDim }}><PCode p={productById(o.productId)} />{o.productName}</span>
                       <Badge tone={pc.tone}>{pc.status}</Badge>
                       <span className="fm-mono" style={{ fontSize: 11, color: C.textDim }}>実績 {fmt(st.folded)} / 今日までの予定 {fmt(pc.expected)}{pc.shortfall > 0 ? `(${fmt(pc.shortfall)}不足)` : ''}</span>
                       <span className="fm-mono" style={{ marginLeft: 'auto', fontSize: 11, color: pc.late ? C.red : C.textFaint }}>納期 {planEnd(o)}{pc.forecast ? ` ・見込み ${pc.forecast}` : ''}</span>
@@ -1365,7 +1368,7 @@ function DashboardTab({ data, lineById, orderById, lotById, orderStats, salesOrd
                     return (
                       <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, background: overdue ? 'rgba(224,90,90,0.08)' : 'rgba(212,163,74,0.08)', borderRadius: 6, padding: '6px 10px', flexWrap: 'wrap' }}>
                         <span style={{ fontWeight: 600 }}>{o.planNo}</span>
-                        <span style={{ color: C.textDim }}>{o.productName}</span>
+                        <span style={{ color: C.textDim }}><PCode p={productById(o.productId)} />{o.productName}</span>
                         <span className="fm-mono" style={{ fontSize: 11, color: C.textFaint }}>{fmt(st.folded)}/{fmt(o.targetQty)}{unitLabel4}</span>
                         <Badge tone={overdue ? 'red' : 'amber'}>{overdue ? `納期${Math.abs(daysLeft)}日超過` : daysLeft === 0 ? '本日納期' : `納期まであと${daysLeft}日`}</Badge>
                       </div>
@@ -1394,7 +1397,7 @@ function DashboardTab({ data, lineById, orderById, lotById, orderStats, salesOrd
                 <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, background: 'rgba(79,179,116,0.08)', borderRadius: 6, padding: '6px 10px', flexWrap: 'wrap' }}>
                   <CheckCircle2 size={13} color={C.green} />
                   <span style={{ fontWeight: 600 }}>{o.planNo}</span>
-                  <span style={{ color: C.textDim }}>{o.productName}</span>
+                  <span style={{ color: C.textDim }}><PCode p={productById(o.productId)} />{o.productName}</span>
                   {so && <span style={{ fontSize: 11, color: C.textFaint }}>({so.customerName}向け)</span>}
                   <span className="fm-mono" style={{ marginLeft: 'auto', color: C.green }}>{fmt(st.folded)} / {fmt(o.targetQty)}{unitLabel3}</span>
                 </div>
@@ -1423,6 +1426,7 @@ function DashboardTab({ data, lineById, orderById, lotById, orderStats, salesOrd
                   <span style={{ fontSize: 13, fontWeight: 600, minWidth: 150, display: 'flex', alignItems: 'center', gap: 6 }}>
                     {done && <CheckCircle2 size={13} color={C.green} />}{so.orderNo} <span style={{ color: C.textDim, fontWeight: 400 }}>{so.customerName}</span>
                   </span>
+                  <span style={{ fontSize: 13, color: C.textDim, minWidth: 160 }}><PCode p={soProduct} />{so.productName}</span>
                   <div style={{ flex: 1, minWidth: 120, maxWidth: 260 }}><ProgressBar ratio={ratio} color={done ? C.green : C.teal} /></div>
                   <span className="fm-mono" style={{ fontSize: 12, color: C.textDim }}>{fmt(progressQty)}/{fmt(so.orderedQty)}{unitLabel2}</span>
                   <span className="fm-mono" style={{ fontSize: 11, color: C.textFaint }}>納期 {so.dueDate}</span>
@@ -1715,7 +1719,7 @@ function ProductTab({ data, addProduct, updateProduct, removeProduct, packSet, i
                   <td style={{ padding: '8px', fontSize: 12, color: C.textDim }}>{p.storageLocation || '—'}</td>
                   <td className="fm-mono" style={{ padding: '8px' }}>{stockText(p, data.products)}</td>
                   <td style={{ padding: '8px' }}>
-                    {p.isSet ? <Badge tone="amber">セット品({p.piecesPerSet}枚/{base?.productName || '?'})</Badge> : <Badge tone="dim">バラ品</Badge>}
+                    {p.isSet ? <Badge tone="amber">セット品({p.piecesPerSet}枚/{base ? pcodeTxt(base) + base.productName : '?'})</Badge> : <Badge tone="dim">バラ品</Badge>}
                   </td>
                   <td style={{ padding: '8px', display: 'flex', gap: 2 }}>
                     {isEditor && <IconBtn onClick={() => startEdit(p)} title="編集" icon={Pencil} />}
@@ -1989,7 +1993,7 @@ function progressTables(data, orderStats, salesOrderStats, lineById, salesOrderB
     const st = orderStats(o.id), pc = planPace(o, st.folded, data.records, today), so = salesOrderById(o.salesOrderId);
     const p = o.productId ? productById(o.productId) : null;
     return {
-      planNo: o.planNo || '', order: so ? so.orderNo || '' : '', customer: so ? so.customerName || '' : '', product: o.productName || '', line: (lineById(o.lineId) || {}).name || '',
+      planNo: o.planNo || '', order: so ? so.orderNo || '' : '', customer: so ? so.customerName || '' : '', product: o.productName || '', code: (p && p.productCode) || '', line: (lineById(o.lineId) || {}).name || '',
       target: num(o.targetQty), done: st.folded, unit: p && p.isSet ? 'セット' : '枚', ratio: num(o.targetQty) > 0 ? Math.round(st.folded / num(o.targetQty) * 100) : 0,
       start: planStart(o) || '', end: planEnd(o) || '', status: pc.status || (st.folded > 0 ? '仕掛中' : '未着手'),
       expected: pc.status && pc.status !== '完了' && pc.status !== '開始前' ? pc.expected : '', shortfall: pc.shortfall || '', forecast: pc.forecast || '', late: pc.late,
@@ -1998,17 +2002,17 @@ function progressTables(data, orderStats, salesOrderStats, lineById, salesOrderB
   const orders = data.salesOrders.map((so) => {
     const st = salesOrderStats(so.id), p = so.productId ? productById(so.productId) : null;
     const done = p && p.isSet ? st.setsCompleted : st.folded;
-    return { order: so.orderNo || '', customer: so.customerName || '', product: so.productName || '', qty: num(so.orderedQty), done, unit: p && p.isSet ? 'セット' : '枚',
+    return { order: so.orderNo || '', customer: so.customerName || '', product: so.productName || '', code: (p && p.productCode) || '', qty: num(so.orderedQty), done, unit: p && p.isSet ? 'セット' : '枚',
       ratio: num(so.orderedQty) > 0 ? Math.round(done / num(so.orderedQty) * 100) : 0, due: so.dueDate || '', planned: data.orders.some((o) => o.salesOrderId === so.id) };
   }).sort((a, b) => String(a.due).localeCompare(String(b.due)));
   return { today, plans, orders };
 }
 function downloadProgressCsv(t) {
   const q = (v) => { const s0 = String(v === null || v === undefined ? '' : v); return /[",\n]/.test(s0) ? '"' + s0.replace(/"/g, '""') + '"' : s0; };
-  const rows = [['生産計画の進み具合', t.today + ' 時点'], ['計画番号', '受注番号', '得意先', '製品名', 'ライン', '目標', '完成(たたみ済)', '単位', '進捗(%)', '開始日', '終了日(納期)', '状態', '今日までの予定', '不足', '完了の見込み', '納期に間に合わない見込み']];
-  t.plans.forEach((p) => rows.push([p.planNo, p.order, p.customer, p.product, p.line, p.target, p.done, p.unit, p.ratio, p.start, p.end, p.status, p.expected, p.shortfall, p.forecast, p.late ? 'はい' : '']));
-  rows.push([]); rows.push(['受注の進み具合']); rows.push(['受注番号', '得意先', '製品名', '受注数', '完成', '単位', '進捗(%)', '納期', '生産計画']);
-  t.orders.forEach((o) => rows.push([o.order, o.customer, o.product, o.qty, o.done, o.unit, o.ratio, o.due, o.planned ? 'あり' : '未作成']));
+  const rows = [['生産計画の進み具合', t.today + ' 時点'], ['計画番号', '受注番号', '得意先', '商品コード', '製品名', 'ライン', '目標', '完成(たたみ済)', '単位', '進捗(%)', '開始日', '終了日(納期)', '状態', '今日までの予定', '不足', '完了の見込み', '納期に間に合わない見込み']];
+  t.plans.forEach((p) => rows.push([p.planNo, p.order, p.customer, p.code, p.product, p.line, p.target, p.done, p.unit, p.ratio, p.start, p.end, p.status, p.expected, p.shortfall, p.forecast, p.late ? 'はい' : '']));
+  rows.push([]); rows.push(['受注の進み具合']); rows.push(['受注番号', '得意先', '商品コード', '製品名', '受注数', '完成', '単位', '進捗(%)', '納期', '生産計画']);
+  t.orders.forEach((o) => rows.push([o.order, o.customer, o.code, o.product, o.qty, o.done, o.unit, o.ratio, o.due, o.planned ? 'あり' : '未作成']));
   const csv = '\ufeff' + rows.map((r) => r.map(q).join(',')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -2028,13 +2032,13 @@ function printProgress(t) {
     '@page{size:A4 landscape;}</style></head><body>' +
     '<h1>生産の進み具合</h1><div>' + e(t.today) + ' 時点(完成数 = たたみ済みの数。今日までの予定 = 目標 × 開始日から今日までの作る日の数 ÷ 期間の作る日の数(土日祝を除く)。見込み = これまでの作る日1日あたりの実績で作り終える日)</div>' +
     '<h2>生産計画(' + t.plans.length + '件)</h2><table><thead><tr><th>計画番号</th><th>受注 / 得意先</th><th>製品名</th><th>ライン</th><th>完成 / 目標</th><th>進捗</th><th>生産期間</th><th>状態</th><th>今日までの予定</th><th>完了の見込み</th></tr></thead><tbody>' +
-    (t.plans.map((p) => '<tr><td>' + e(p.planNo) + '</td><td>' + e([p.order, p.customer].filter(Boolean).join(' / ')) + '</td><td>' + e(p.product) + '</td><td>' + e(p.line) + '</td>' +
+    (t.plans.map((p) => '<tr><td>' + e(p.planNo) + '</td><td>' + e([p.order, p.customer].filter(Boolean).join(' / ')) + '</td><td>' + e((p.code ? p.code + ' ' : '') + p.product) + '</td><td>' + e(p.line) + '</td>' +
       '<td class="n">' + f(p.done) + ' / ' + f(p.target) + e(p.unit) + '</td><td>' + bar(p.ratio) + '</td><td>' + e(p.start) + '〜' + e(p.end) + '</td>' +
       '<td><span class="st ' + tone(p.status) + '">' + e(p.status) + '</span></td><td class="n">' + (p.expected !== '' ? f(p.expected) + (p.shortfall ? '(' + f(p.shortfall) + '不足)' : '') : '') + '</td>' +
       '<td class="' + (p.late ? 'late' : '') + '">' + e(p.forecast) + (p.late ? '(納期に間に合わない)' : '') + '</td></tr>').join('') || '<tr><td colspan="10">計画がありません</td></tr>') +
     '</tbody></table>' +
     '<h2>受注(' + t.orders.length + '件)</h2><table><thead><tr><th>受注番号</th><th>得意先</th><th>製品名</th><th>完成 / 受注数</th><th>進捗</th><th>納期</th><th>生産計画</th></tr></thead><tbody>' +
-    (t.orders.map((o) => '<tr><td>' + e(o.order) + '</td><td>' + e(o.customer) + '</td><td>' + e(o.product) + '</td><td class="n">' + f(o.done) + ' / ' + f(o.qty) + e(o.unit) + '</td><td>' + bar(o.ratio) + '</td><td>' + e(o.due) + '</td><td>' + (o.planned ? 'あり' : '<span class="late">未作成</span>') + '</td></tr>').join('') || '<tr><td colspan="7">受注がありません</td></tr>') +
+    (t.orders.map((o) => '<tr><td>' + e(o.order) + '</td><td>' + e(o.customer) + '</td><td>' + e((o.code ? o.code + ' ' : '') + o.product) + '</td><td class="n">' + f(o.done) + ' / ' + f(o.qty) + e(o.unit) + '</td><td>' + bar(o.ratio) + '</td><td>' + e(o.due) + '</td><td>' + (o.planned ? 'あり' : '<span class="late">未作成</span>') + '</td></tr>').join('') || '<tr><td colspan="7">受注がありません</td></tr>') +
     '</tbody></table><script>window.onload=function(){window.print();};<\/script></body></html>';
   const w = window.open('', '_blank');
   if (!w) { alert('印刷の画面を開けませんでした(ポップアップを許可してください)'); return; }
@@ -2306,8 +2310,17 @@ function PlanTab({ data, orderStats, salesOrderStats, addOrder, updateOrder, rem
     const status = st.folded >= o.targetQty && o.targetQty > 0 ? '完了' : st.machineUp > 0 ? '仕掛中' : '未着手';
     return { o, st, status };
   });
-  const sortedRows = [...rows].sort((a, b) => (a.status === '完了') - (b.status === '完了'));
-  const completedCount = rows.filter((r) => r.status === '完了').length;
+  // 計画一覧は「機械の生産」と「検品・たたみ・パッキング」をタブで分ける(2026-11-30。前は1つの表に混ざっていて見づらかった)。選んだタブはこの端末で覚える
+  const [listKind, setListKindRaw] = useState(() => { try { return localStorage.getItem('factory-plan-list-kind') || 'machine'; } catch (e) { return 'machine'; } });
+  const setListKind = (k) => { setListKindRaw(k); try { localStorage.setItem('factory-plan-list-kind', k); } catch (e) {} };
+  const kindCount = { machine: 0, pack: 0, other: 0 };
+  rows.forEach((r) => { kindCount[planKindOf(r.o)]++; });
+  const listTabs = [['machine', PLAN_KIND_LABEL.machine], ['pack', PLAN_KIND_LABEL.pack]].concat(kindCount.other ? [['other', '以前の計画']] : []).concat([['all', 'すべて']]);
+  const curKind = listTabs.some(([k]) => k === listKind) ? listKind : 'machine';
+  const shownRows = rows.filter((r) => curKind === 'all' || planKindOf(r.o) === curKind);
+  const sortedRows = [...shownRows].sort((a, b) => (a.status === '完了') - (b.status === '完了'));
+  const completedCount = shownRows.filter((r) => r.status === '完了').length;
+  const progressHead = curKind === 'machine' ? '進捗(上がった数/目標)' : curKind === 'pack' ? '進捗(たたみ済/目標)' : '進捗(実績/目標)';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -2329,7 +2342,7 @@ function PlanTab({ data, orderStats, salesOrderStats, addOrder, updateOrder, rem
                   const planned = (so) => data.orders.some((o) => o.salesOrderId === so.id);
                   const byDue = (a, b) => String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999'));
                   const un = data.salesOrders.filter((so) => !planned(so)).sort(byDue), done = data.salesOrders.filter(planned).sort(byDue);
-                  const opt = (so, tag) => <option key={so.id} value={so.id}>{tag}{so.orderNo} - {so.productName} ・ 納期 {so.dueDate || '—'} ・ {fmt(so.orderedQty)} / {so.customerName}</option>;
+                  const opt = (so, tag) => <option key={so.id} value={so.id}>{tag}{so.orderNo} - {pcodeTxt(productById(so.productId))}{so.productName} ・ 納期 {so.dueDate || '—'} ・ {fmt(so.orderedQty)} / {so.customerName}</option>;
                   return [
                     un.length ? <optgroup key="un" label={'未計画の受注(' + un.length + '件・納期の早い順)'}>{un.map((so) => opt(so, ''))}</optgroup> : null,
                     done.length ? <optgroup key="done" label={'計画のある受注(' + done.length + '件)'}>{done.map((so) => opt(so, '済 '))}</optgroup> : null,
@@ -2406,7 +2419,7 @@ function PlanTab({ data, orderStats, salesOrderStats, addOrder, updateOrder, rem
               </label>
               {packDraft.info.noLine ? <div style={{ fontSize: 12, color: C.red, marginTop: 4 }}>たたみのライン(名前に「たたみ」を含むライン)が無いので作れません。生産計画のラインに追加してください。</div> :
                 <div style={{ fontSize: 12, color: C.textDim, marginTop: 4, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <span>{packDraft.fields.productName} ・ <b>{fmt(Number(packDraft.fields.targetQty) || 0)}{packDraft.info.unit}</b> ・ {lineById(packDraft.fields.lineId)?.name}</span>
+                  <span>{pcodeTxt(productById(packDraft.fields.productId))}{packDraft.fields.productName} ・ <b>{fmt(Number(packDraft.fields.targetQty) || 0)}{packDraft.info.unit}</b> ・ {lineById(packDraft.fields.lineId)?.name}</span>
                   <span>開始 <input type="date" className="fm-input" value={packDraft.fields.startDate} onChange={(e) => setPackDraft({ ...packDraft, fields: { ...packDraft.fields, startDate: e.target.value } })} style={{ width: 140, padding: '2px 6px' }} /></span>
                   <span>完了 <input type="date" className="fm-input" value={packDraft.fields.dueDate} onChange={(e) => setPackDraft({ ...packDraft, fields: { ...packDraft.fields, dueDate: e.target.value } })} style={{ width: 140, padding: '2px 6px' }} /></span>
                   <span style={{ fontSize: 11, color: packDraft.info.late ? C.red : C.textFaint }}>{packDraft.info.hours ? `約${Math.round(packDraft.info.hours * 10) / 10}時間・${packDraft.info.days}日(セット品の生産速度から)` : '速さが無いので、完了は納期'}{packDraft.info.late ? ' ・ ⚠ 納期に遅れる見込み' : ''}</span>
@@ -2463,17 +2476,26 @@ function PlanTab({ data, orderStats, salesOrderStats, addOrder, updateOrder, rem
             <button className="fm-btn" onClick={() => downloadProgressCsv(progressTables(data, orderStats, salesOrderStats, lineById, salesOrderById, productById))} style={{ background: C.panelAlt2, border: `1px solid ${C.border}`, color: C.text, borderRadius: 6, padding: '4px 10px', cursor: 'pointer', fontSize: 12 }}>CSV出力</button>
           </div>
         </div>
+        <div style={{ display: 'flex', gap: 2, padding: 3, border: `1px solid ${C.border}`, borderRadius: 8, background: C.panelAlt, width: 'fit-content', maxWidth: '100%', flexWrap: 'wrap', marginBottom: 12 }}>
+          {listTabs.map(([k, l]) => (
+            <button key={k} type="button" className="fm-btn" onClick={() => setListKind(k)}
+              style={{ border: 'none', borderRadius: 6, padding: '6px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                background: curKind === k ? (k === 'pack' ? C.amberDim : C.tealDim) : 'transparent', color: curKind === k ? (k === 'pack' ? C.amber : C.teal) : C.textDim }}>
+              {l} <span className="fm-mono" style={{ fontSize: 11, opacity: 0.8 }}>{k === 'all' ? rows.length : kindCount[k]}</span>
+            </button>
+          ))}
+        </div>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 780 }}>
           <thead>
             <tr style={{ textAlign: 'left', color: C.textDim, borderBottom: `1px solid ${C.border}` }}>
-              {['計画番号', '受注/得意先', '製品名', 'ライン', '資材', '進捗(たたみ済/目標)', '生産期間', '状態', '予定との比較', ''].map((h) => (
-                <th key={h} style={{ padding: '6px 8px', fontWeight: 500 }}>{h}</th>
+              {['計画番号', '受注/得意先', '製品名', 'ライン', '資材', progressHead, '生産期間', '状態', '予定との比較', ''].map((h) => (
+                <th key={h} style={{ padding: '6px 8px', fontWeight: 500, whiteSpace: 'nowrap' }}>{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {sortedRows.length === 0 && (
-              <tr><td colSpan={10} style={{ padding: 14, color: C.textFaint }}>計画がありません。上のフォームから追加してください。</td></tr>
+              <tr><td colSpan={10} style={{ padding: 14, color: C.textFaint }}>{rows.length ? 'このタブの計画はありません。' : '計画がありません。上のフォームから追加してください。'}</td></tr>
             )}
             {sortedRows.map(({ o, st, status }) => {
               const ratio = pct(st.folded, o.targetQty);
@@ -2485,22 +2507,22 @@ function PlanTab({ data, orderStats, salesOrderStats, addOrder, updateOrder, rem
               const unitLabel3 = planProduct?.isSet ? 'セット' : '枚';
               return (
                 <tr key={o.id} style={{ borderBottom: `1px solid ${C.border}`, background: o.id === editingId ? C.tealDim + '55' : done ? 'rgba(79,179,116,0.08)' : 'transparent' }}>
-                  <td className="fm-mono" style={{ padding: '8px' }}>{o.planNo}{o.kind && <div style={{ fontSize: 10, color: o.kind === 'pack' ? C.amber : C.teal, fontFamily: 'inherit' }}>{PLAN_KIND_LABEL[o.kind]}</div>}</td>
-                  <td style={{ padding: '8px', fontSize: 12, color: C.textDim }}>{so ? `${so.orderNo} / ${so.customerName}` : '—'}</td>
-                  <td style={{ padding: '8px' }}>{o.productName}</td>
-                  <td style={{ padding: '8px' }}>{lineById(o.lineId)?.name || '—'}</td>
-                  <td style={{ padding: '8px', color: C.textDim, fontSize: 12 }}>{lot ? lot.lotNo : '—'}</td>
+                  <td className="fm-mono" style={{ padding: '8px', maxWidth: 110 }}><span style={{ whiteSpace: 'nowrap' }}>{o.planNo}</span>{o.kind && curKind === 'all' && <div style={{ fontSize: 10, color: o.kind === 'pack' ? C.amber : C.teal, fontFamily: 'inherit' }}>{PLAN_KIND_LABEL[o.kind]}</div>}</td>
+                  <td style={{ padding: '8px', fontSize: 12, color: C.textDim, whiteSpace: 'nowrap' }}>{so ? <>{so.orderNo}<div>{so.customerName}</div></> : '—'}</td>
+                  <td style={{ padding: '8px', minWidth: 140 }}><PCode block p={productById(o.productId)} />{o.productName}</td>
+                  <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>{lineById(o.lineId)?.name || '—'}</td>
+                  <td style={{ padding: '8px', color: C.textDim, fontSize: 12, whiteSpace: 'nowrap' }}>{lot ? lot.lotNo : '—'}</td>
                   <td style={{ padding: '8px', minWidth: 160 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <div style={{ flex: 1 }}><ProgressBar ratio={ratio} color={done ? C.green : C.teal} /></div>
                       <span className="fm-mono" style={{ fontSize: 11, color: C.textDim, whiteSpace: 'nowrap' }}>{fmt(st.folded)}/{fmt(o.targetQty)}{unitLabel3}</span>
                     </div>
                   </td>
-                  <td className="fm-mono" style={{ padding: '8px', fontSize: 12, whiteSpace: 'nowrap' }}>{planStart(o)} 〜 {planEnd(o)}</td>
+                  <td className="fm-mono" style={{ padding: '8px', fontSize: 12, whiteSpace: 'nowrap' }}>{planStart(o)} 〜<div>{planEnd(o)}</div></td>
                   <td style={{ padding: '8px' }}>
                     <Badge tone={tone}>{done ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={11} />完了</span> : status}</Badge>
                   </td>
-                  <td style={{ padding: '8px', fontSize: 11, whiteSpace: 'nowrap' }}>
+                  <td style={{ padding: '8px', fontSize: 11, minWidth: 180 }}>
                     {(() => { const pc = planPace(o, st.folded, data.records); if (!pc.status || pc.status === '完了') return <span style={{ color: C.textFaint }}>—</span>; return (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                         <span><Badge tone={pc.tone}>{pc.status}</Badge>{pc.status !== '開始前' && <span className="fm-mono" style={{ marginLeft: 6, color: C.textDim }}>今日までの予定 {fmt(pc.expected)}{pc.shortfall > 0 ? `(${fmt(pc.shortfall)}不足)` : ''}</span>}</span>
@@ -2959,7 +2981,7 @@ function ProductionTab({ data, addRecord, updateRecord, removeRecord, lineById, 
             <Field label="日付"><input type="date" className="fm-input" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></Field>
             <Field label="生産計画">
               <select className="fm-input" value={form.orderId} onChange={(e) => setForm({ ...form, orderId: e.target.value })}>
-                {data.orders.map((o) => <option key={o.id} value={o.id}>{o.planNo} - {o.productName} ({lineById(o.lineId)?.name})</option>)}
+                {data.orders.map((o) => <option key={o.id} value={o.id}>{o.planNo} - {pcodeTxt(productById(o.productId))}{o.productName} ({lineById(o.lineId)?.name})</option>)}
               </select>
             </Field>
             <Field label="担当者">
@@ -3322,8 +3344,8 @@ function GanttMonth({ data, year, month, selected, setSelected, lineById, produc
                     )}
                     <tr style={r.done ? { opacity: 0.5 } : undefined}>
                       <td style={{ ...stickyL, padding: '6px 10px', borderBottom: `1px solid ${C.border}`, borderLeft: `3px solid ${col}`, minWidth: 210, maxWidth: 240 }}>
-                        <div style={{ fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={`${r.o.planNo || ''} ${r.o.productName || ''}`}>
-                          <span className="fm-mono">{r.o.planNo}</span> {r.o.productName}
+                        <div style={{ fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={`${r.o.planNo || ''} ${pcodeTxt(productById(r.o.productId))}${r.o.productName || ''}`}>
+                          <span className="fm-mono">{r.o.planNo}</span> <PCode p={productById(r.o.productId)} />{r.o.productName}
                         </div>
                         <div style={{ fontSize: 10.5, color: C.textFaint }}>{r.done ? r.lineName + ' ・ ' : ''}{GANTT_KIND[r.kind].label} ・ 目標 {fmt(r.o.targetQty)}{r.unit} ・ {planStart(r.o).slice(5).replace('-', '/')}〜{planEnd(r.o).slice(5).replace('-', '/')}</div>
                       </td>
@@ -3532,7 +3554,7 @@ function CalendarTab({ data, lineById, orderById, orderStats, productById }) {
                     return (
                       <div key={o.id} className="fm-mono" style={{ fontSize: 12, background: 'rgba(79,179,116,0.08)', borderRadius: 6, padding: '6px 10px', display: 'flex', gap: 10, alignItems: 'center' }}>
                         <span style={{ fontFamily: 'Inter', fontWeight: 600 }}>{o.planNo}</span>
-                        <span style={{ fontFamily: 'Inter', color: C.textDim }}>{o.productName}</span>
+                        <span style={{ fontFamily: 'Inter', color: C.textDim }}><PCode p={productById(o.productId)} />{o.productName}</span>
                         <span style={{ color: C.green, marginLeft: 'auto' }}>{fmt(o.targetQty)}{unitLabel3} 完成</span>
                       </div>
                     );
@@ -3557,7 +3579,7 @@ function CalendarTab({ data, lineById, orderById, orderStats, productById }) {
                     const unitLabel3 = planProduct?.isSet ? 'セット' : '枚';
                     return (
                       <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: C.panelAlt, borderRadius: 6, padding: '8px 10px' }}>
-                        <span style={{ fontSize: 12, fontWeight: 600, minWidth: 140 }}>{o.planNo} <span style={{ color: C.textDim, fontWeight: 400 }}>{o.productName}</span></span>
+                        <span style={{ fontSize: 12, fontWeight: 600, minWidth: 140 }}>{o.planNo} <span style={{ color: C.textDim, fontWeight: 400 }}><PCode p={productById(o.productId)} />{o.productName}</span></span>
                         <div style={{ flex: 1, minWidth: 100, maxWidth: 200 }}><ProgressBar ratio={ratio} color={done ? C.green : late ? C.red : C.amber} /></div>
                         <span className="fm-mono" style={{ fontSize: 11, color: C.textDim }}>実績 {fmt(st.folded)} / 計画 {fmt(o.targetQty)}{unitLabel3}</span>
                         <Badge tone={tone}>{done ? '達成' : late ? '未達(納期超過)' : '進行中'}</Badge>
@@ -3585,7 +3607,7 @@ function CalendarTab({ data, lineById, orderById, orderStats, productById }) {
                     const pUnit = (o.productId && productById(o.productId) && productById(o.productId).isSet) ? 'セット' : '枚';
                     return (
                       <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: C.panelAlt, borderRadius: 6, padding: '8px 10px' }}>
-                        <span style={{ fontSize: 12, fontWeight: 600, minWidth: 140 }}>{o.planNo} <span style={{ color: C.textDim, fontWeight: 400 }}>{o.productName}</span></span>
+                        <span style={{ fontSize: 12, fontWeight: 600, minWidth: 140 }}>{o.planNo} <span style={{ color: C.textDim, fontWeight: 400 }}><PCode p={productById(o.productId)} />{o.productName}</span></span>
                         <span style={{ fontSize: 10, color: C.textFaint, whiteSpace: 'nowrap' }}>{planStart(o)}〜{planEnd(o)}</span>
                         <div style={{ flex: 1, minWidth: 100, maxWidth: 200 }}><ProgressBar ratio={ratio} color={behind ? C.red : C.teal} /></div>
                         <span className="fm-mono" style={{ fontSize: 11, color: C.textDim, whiteSpace: 'nowrap' }}>

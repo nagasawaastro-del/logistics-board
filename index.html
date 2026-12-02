@@ -11013,7 +11013,7 @@ function clientInvoicePrint(cl, B, kind, F){
   var no = B.no || (B.month.replace('-','')+(kind==='first' ? '-見込み' : '-下書き'));
   var yen = function(v){ return '¥ '+formatNum(v); };
   var jpDate = function(d){ var m = String(d).split('-'); return m[0]+'年 '+Number(m[1])+'月 '+Number(m[2])+'日'; };
-  var issued = B.issued || todayStr();
+  var issued = kind==='first' ? todayStr() : B.to; // 請求日は締め日と同じ(2026-12-02。見込みは印刷した日)
   var y = Number(B.to.slice(0,4)), mo = Number(B.to.slice(5,7)); // お支払い期限: 締め日の翌月末
   var due = new Date(y, mo+1, 0), dueStr = due.getFullYear()+'-'+String(due.getMonth()+1).padStart(2,'0')+'-'+String(due.getDate()).padStart(2,'0');
   var fromTxt = B.from.replace(/-/g,'/').replace(/\/0/g,'/'), toTxt = B.to.slice(0,4)===B.from.slice(0,4) ? Number(B.to.slice(5,7))+'/'+Number(B.to.slice(8,10)) : B.to.replace(/-/g,'/').replace(/\/0/g,'/');
@@ -11677,7 +11677,7 @@ function bindClientHub(){
     if(!(await appConfirm(month+' の請求を締めます。合計 '+clientYen(B.total)+'(税込)で請求書を確定します。'))) return;
     var who = (state.managerSession && state.managerSession.user && state.managerSession.user.email) ? '管理者' : '';
     var no = 'INV-'+month.replace('-','');
-    var inv = Object.assign({}, B, { no: no, at: new Date().toISOString(), issued: todayStr(), by: who, client: cl.name });
+    var inv = Object.assign({}, B, { no: no, at: new Date().toISOString(), issued: F.P.to, by: who, client: cl.name });
     var dup = false;
     var r = await tpickKvUpdate(clientInvoicesKey(cl.id), function(cur){ cur.list = cur.list || []; if(cur.list.some(function(x){ return x.month===month; })){ dup = true; return false; } cur.list.push(inv); return cur; });
     if(dup){ showToast('⚠️ この月はほかの PC で締められています'); delete state.cdCache[clientInvoicesKey(cl.id)]; render(); return; }

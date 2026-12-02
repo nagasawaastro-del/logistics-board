@@ -4364,7 +4364,7 @@ async function dropOrphanShipperNos(registry, shipperGroups){
     var imps = (wv && wv.imports) || [];
     if(imps.some(function(i){ return !Array.isArray(i.shipperNos); })) continue;
     known[d] = {};
-    imps.forEach(function(i){ i.shipperNos.forEach(function(sn){ known[d][sn] = true; }); });
+    imps.forEach(function(i){ if(i.deletedAt) return; i.shipperNos.forEach(function(sn){ known[d][sn] = true; }); }); // 削除した取込の分は、取り込み直せる(2026-12-03)
   }
   var out = Object.assign({}, registry);
   shipperGroups.forEach(function(g){
@@ -6212,7 +6212,7 @@ async function isOrphanFingerprint(dup){
   if(!dup || !dup.date || !dup.importId) return false;
   var wv;
   try{ wv = await fetchWorkVolumeRaw(dup.date); }catch(e){ return false; }
-  return !((wv && wv.imports) || []).some(function(i){ return i.id===dup.importId || i.autoMappedGroupId===dup.importId; });
+  return !((wv && wv.imports) || []).some(function(i){ return !i.deletedAt && (i.id===dup.importId || i.autoMappedGroupId===dup.importId); }); // 削除した取込のファイルは、取り込み直せる(2026-12-03)
 }
 
 /* ---------- 取込の試行状況(確認未完了・失敗の検知用) ---------- */
@@ -19696,6 +19696,13 @@ function bindCsvImportPanel(){
       var data = state.wvViewData || (viewDate===todayStr() ? state.workVolume : null);
       var imp = data && data.imports.find(function(i){ return i.id===importId; });
       if(!imp) return;
+      // 削除したあとに同じ荷主出荷番号を取り込み直していたら、復元すると二重になるので止める(2026-12-03)
+      if(Array.isArray(imp.shipperNos) && imp.shipperNos.length && imp.deletedAt){
+        var reg = await loadShipperNoRegistry();
+        if(isUnverified(reg)){ await appAlert('荷主出荷番号の取込記録を読み込めなかったため、復元を止めました(二重になるのを防ぐため)。通信状態を確かめて、もう一度お試しください。'); return; }
+        var again = imp.shipperNos.filter(function(sn){ var e = reg[sn]; return e && e.importedAt && e.importedAt > imp.deletedAt; });
+        if(again.length){ await appAlert('この取込の荷主出荷番号のうち '+again.length+' 件は、削除したあとに取り込み直されています('+again.slice(0, 3).join('、')+(again.length>3 ? ' …' : '')+')。復元すると二重になるので、復元できません。'); return; }
+      }
       await restoreWvImport(viewDate, importId);
       await appendAuditLog({ action:'作業量取込復元', target: taskById(imp.taskId).name+' / '+imp.fileName, before:'削除', after:'復元' });
       showToast('取込を復元しました');

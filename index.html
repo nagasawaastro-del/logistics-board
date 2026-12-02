@@ -21241,7 +21241,8 @@ function renderCoopLabel(){
         '<div style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:var(--slate-500);">ファイル</span><div style="padding:8px 0;font-size:14px;font-weight:700;">'+esc(D.file||'')+'(数の列: '+esc(D.qtyCol||'')+')</div></div>'+
         '<label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:var(--slate-500);">使う型の企画回</span><select id="coopKai" style="'+sel+'"><option value="">自動(新しい企画回から)</option>'+kais.map(function(k){ return '<option value="'+esc(k)+'"'+(D.kai===k ? ' selected' : '')+'>'+esc(coopKaiText(k))+'</option>'; }).join('')+'</select></label>'+
         (D.hasDest ? '' : '<label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:var(--slate-500);">納品先(ファイルに納品先の列が無いので選ぶ)</span><select id="coopDefDest" style="'+sel+'">'+COOP_DESTS.map(function(d){ return '<option value="'+esc(d[1])+'"'+((D.defDest||coopDestName('kinki'))===d[1] ? ' selected' : '')+'>'+d[1]+'</option>'; }).join('')+'</select></label>')+
-        '<button type="button" class="add-btn" id="coopPrint"'+(all ? '' : ' disabled')+'>🖨 '+(D.dest ? esc(D.dest)+'の' : '')+'カートンマークを印刷('+formatNum(all)+'枚・'+formatNum(dests.reduce(function(p, d){ return p + (!D.dest || D.dest===d ? Math.ceil(tot[d] / 4) : 0); }, 0))+'ページ。納品先ごとにページを分けます)</button>'+
+        '<button type="button" class="add-btn" id="coopLabelPrintAll"'+(all ? '' : ' disabled')+'>🖨 '+(D.dest ? esc(D.dest)+'の' : '')+'まとめて印刷('+formatNum(all)+'枚・'+formatNum(Math.ceil(all / 4))+'ページ。続けて詰める)</button>'+
+        '<button type="button" class="add-btn" id="coopLabelPrintDest"'+(all ? '' : ' disabled')+'>🖨 '+(D.dest ? esc(D.dest)+'の' : '')+'納品先ごとに印刷('+formatNum(dests.reduce(function(p, d){ return p + (!D.dest || D.dest===d ? Math.ceil(tot[d] / 4) : 0); }, 0))+'ページ。納品先ごとにページを分ける)</button>'+
         '<button type="button" class="vc-manage-toggle-btn" id="coopDayClear">取り込みをやめる</button>'+
       '</div>'+
       (L.other ? '<div class="pool-hint" style="margin:0 0 6px;">取引先がコープきんきでない行 '+L.other+' は使いません(ほかの生協・取引先の分)。</div>' : '')+
@@ -21284,11 +21285,11 @@ function coopBarcodeSvg(code, w, h){
   return '<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'mm" height="'+(h+3)+'mm" viewBox="0 0 '+w+' '+(h+3)+'"><g fill="#000">'+rects+'</g><text x="'+(w/2)+'" y="'+(h+2.4)+'" font-size="2.3" text-anchor="middle" letter-spacing="0.6" font-family="Arial,sans-serif">'+esc(d)+'</text></svg>';
 }
 /* labels = [{ dest: 納品先名, m: 型 }] を A4 横 4面で印刷 */
-function coopPrintLabels(labels, title){
+function coopPrintLabels(labels, title, byDest){
   if(!labels.length){ appAlert('印刷するカートンマークがありません'); return; }
   // 納品先ごとにページを分ける(2026-12-03。1枚の紙に2つの納品先がまざらないように)
   var pages = [], pg = null;
-  labels.forEach(function(l){ if(!pg || pg.length===4 || pg[0].dest!==l.dest){ pg = []; pages.push(pg); } pg.push(l); });
+  labels.forEach(function(l){ if(!pg || pg.length===4 || (byDest && pg[0].dest!==l.dest)){ pg = []; pages.push(pg); } pg.push(l); }); // byDest でないときは続けて詰める
   var X = [8, 155.5], Y = [6, 111];
   var cell = function(l){
     var r = l.m, pn = coopPnOf(r), bc = coopBarcodeSvg(r.jan, 36, 6);
@@ -21318,11 +21319,11 @@ function coopPrintLabels(labels, title){
     '.cm .ft{position:absolute;left:0;top:92mm;width:117mm;text-align:right;font-size:2.8mm;}';
   printHtmlDoc(title, html, css);
 }
-function coopPrint(){
+function coopPrint(byDest){
   var K = state.coopLabel, D = K && K.day; if(!D || !D.rows) return;
   var labels = [];
   coopDayLines(K).lines.forEach(function(l){ if(D.dest && D.dest!==l.dest) return; for(var k=0; k<l.n; k++) labels.push({ dest: l.dest, m: l.m, n: l.n, qty: l.boxes[k] }); }); // n = その商品(その納品先)が何個口に分かれるか
-  coopPrintLabels(labels, 'カートンマーク_'+(D.dest ? D.dest+'_' : '')+(D.file||''));
+  coopPrintLabels(labels, 'カートンマーク_'+(D.dest ? D.dest+'_' : '')+(D.file||''), byDest);
 }
 function bindCoopLabel(){
   document.querySelectorAll('[data-coop-org]').forEach(function(el){ el.addEventListener('click', function(){ try{ localStorage.setItem('coop-org', el.getAttribute('data-coop-org')); }catch(e){} render(); }); });
@@ -21366,7 +21367,8 @@ function bindCoopLabel(){
   document.querySelectorAll('[data-coop-over]').forEach(function(el){ el.addEventListener('change', function(){ D.over[el.getAttribute('data-coop-over')] = el.value; render(); }); });
   var dd = document.getElementById('coopDefDest'); if(dd) dd.addEventListener('change', function(){ D.defDest = dd.value; D.over = {}; render(); });
   var kk = document.getElementById('coopKai'); if(kk) kk.addEventListener('change', function(){ D.kai = kk.value; D.over = {}; render(); });
-  var pb = document.getElementById('coopPrint'); if(pb) pb.addEventListener('click', coopPrint);
+  var pa = document.getElementById('coopLabelPrintAll'); if(pa) pa.addEventListener('click', function(){ coopPrint(false); });
+  var pd = document.getElementById('coopLabelPrintDest'); if(pd) pd.addEventListener('click', function(){ coopPrint(true); });
   var cb = document.getElementById('coopDayClear'); if(cb) cb.addEventListener('click', function(){ D.rows = null; D.file = null; D.over = {}; render(); });
   var item = function(id){ return K.master && K.master.items && K.master.items[id]; };
   document.querySelectorAll('[data-coop-name]').forEach(function(el){ el.addEventListener('change', function(){ var id = el.getAttribute('data-coop-name'), v = el.value.trim(); coopMasterSave(function(items){ if(items[id]) items[id].name = v; }, '商品名を直しました'); }); });

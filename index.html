@@ -21190,6 +21190,16 @@ function coopMatch(items, o, kai){
   if(!c.length && o.code){ c = its.filter(function(x){ return coopPnOf(x)===o.code; }); if(!c.length) c = its.filter(function(x){ return coopPn(x.jan)===o.code.replace(/[^0-9-]+$/,''); }); }
   return c.length ? { m: c[0], many: c.length>1 } : null;
 }
+/* 1箱ずつの入数(2026-12-03): ラベルの「ケース入数」は、出荷の数をケースに分けた数(例: 115・入数100 → 100 と 15)。
+   枚数を手で直したときは、その枚数にできるだけ同じ数ずつ分ける(例: 115 を 3枚 → 39・38・38) */
+function coopBoxes(qty, pack, n, hand){
+  if(!(n>0) || !(qty>0)) return [];
+  var out = [];
+  if(!hand && pack>0){ for(var k=0; k<n; k++) out.push(Math.min(pack, qty - k*pack)); return out; }
+  var b = Math.floor(qty / n), x = qty % n;
+  for(var j=0; j<n; j++) out.push(b + (j<x ? 1 : 0));
+  return out;
+}
 /* その日の印刷の行: 型ごと・納品先ごとにまとめる */
 function coopDayLines(K){
   var D = K.day; if(!D || !D.rows) return { lines: [], miss: [], other: 0, many: 0 };
@@ -21203,7 +21213,7 @@ function coopDayLines(K){
     if(!map[key]){ map[key] = { key: key, m: m, dest: dest, qty: 0 }; lines.push(map[key]); }
     map[key].qty += o.qty;
   });
-  lines.forEach(function(l){ l.auto = l.qty>0 ? (l.m.pack>0 ? Math.ceil(l.qty / l.m.pack) : 1) : 0; var ov = D.over[l.key]; l.n = (ov!==undefined && ov!==null && ov!=='') ? Math.max(0, Math.floor(Number(ov)||0)) : l.auto; });
+  lines.forEach(function(l){ l.auto = l.qty>0 ? (l.m.pack>0 ? Math.ceil(l.qty / l.m.pack) : 1) : 0; var ov = D.over[l.key]; l.n = (ov!==undefined && ov!==null && ov!=='') ? Math.max(0, Math.floor(Number(ov)||0)) : l.auto; l.boxes = coopBoxes(l.qty, l.m.pack, l.n, l.n!==l.auto); });
   lines.sort(function(a, b){ var da = coopDestRank(a.dest), db = coopDestRank(b.dest); return da!==db ? da-db : a.dest!==b.dest ? (a.dest<b.dest ? -1 : 1) : (a.m.no<b.m.no ? -1 : a.m.no>b.m.no ? 1 : 0); });
   return { lines: lines, miss: miss, other: other, many: many };
 }
@@ -21231,7 +21241,7 @@ function renderCoopLabel(){
         '<div style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:var(--slate-500);">ファイル</span><div style="padding:8px 0;font-size:14px;font-weight:700;">'+esc(D.file||'')+'(数の列: '+esc(D.qtyCol||'')+')</div></div>'+
         '<label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:var(--slate-500);">使う型の企画回</span><select id="coopKai" style="'+sel+'"><option value="">自動(新しい企画回から)</option>'+kais.map(function(k){ return '<option value="'+esc(k)+'"'+(D.kai===k ? ' selected' : '')+'>'+esc(coopKaiText(k))+'</option>'; }).join('')+'</select></label>'+
         (D.hasDest ? '' : '<label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:var(--slate-500);">納品先(ファイルに納品先の列が無いので選ぶ)</span><select id="coopDefDest" style="'+sel+'">'+COOP_DESTS.map(function(d){ return '<option value="'+esc(d[1])+'"'+((D.defDest||coopDestName('kinki'))===d[1] ? ' selected' : '')+'>'+d[1]+'</option>'; }).join('')+'</select></label>')+
-        '<button type="button" class="add-btn" id="coopPrint"'+(all ? '' : ' disabled')+'>🖨 '+(D.dest ? esc(D.dest)+'の' : '')+'カートンマークを印刷('+formatNum(all)+'枚・'+formatNum(Math.ceil(all / 4))+'ページ)</button>'+
+        '<button type="button" class="add-btn" id="coopPrint"'+(all ? '' : ' disabled')+'>🖨 '+(D.dest ? esc(D.dest)+'の' : '')+'カートンマークを印刷('+formatNum(all)+'枚・'+formatNum(dests.reduce(function(p, d){ return p + (!D.dest || D.dest===d ? Math.ceil(tot[d] / 4) : 0); }, 0))+'ページ。納品先ごとにページを分けます)</button>'+
         '<button type="button" class="vc-manage-toggle-btn" id="coopDayClear">取り込みをやめる</button>'+
       '</div>'+
       (L.other ? '<div class="pool-hint" style="margin:0 0 6px;">取引先がコープきんきでない行 '+L.other+' は使いません(ほかの生協・取引先の分)。</div>' : '')+
@@ -21239,13 +21249,13 @@ function renderCoopLabel(){
       (L.miss.length ? '<div class="pool-hint" style="margin:0 0 8px;color:#B42318;"><b>型の無い行が '+L.miss.length+' あります(印刷しません)</b>: '+L.miss.slice(0, 10).map(function(o){ return esc((o.no ? '注文番号 '+o.no : o.jan ? 'JAN '+o.jan : o.code)+' ×'+o.qty); }).join('、')+(L.miss.length>10 ? ' …' : '')+'。下の ① で企画商品の Excel を取り込むか、型の品番を確かめてください。</div>' : '')+
       (!L.lines.length && !L.miss.length && L.other ? '<div class="empty-note">このファイルには、コープきんきの行がありません。</div>' : '')+
       '<div class="pool-hint" style="margin:0 0 6px;">「枚数」は空なら自動(数 ÷ ケース入数の切り上げ)。数を入れると、その枚数で印刷します。</div>'+
-      '<div style="overflow-x:auto;"><table class="report-table"><thead><tr><th>納品先</th><th>注文番号</th><th>JANコード</th><th>商品名</th><th class="num">ケース入数</th><th class="num">数</th><th class="num">枚数</th></tr></thead><tbody>'+
+      '<div style="overflow-x:auto;"><table class="report-table"><thead><tr><th>納品先</th><th>注文番号</th><th>JANコード</th><th>商品名</th><th class="num">ケース入数</th><th class="num">数</th><th class="num">枚数</th><th>1箱ずつの数(ラベルのケース入数)</th></tr></thead><tbody>'+
       L.lines.filter(function(l){ return !D.dest || D.dest===l.dest; }).map(function(l){
         var ov = D.over[l.key], on = ov!==undefined && ov!=='', pn = coopPnOf(l.m);
         return '<tr><td>'+esc(l.dest)+'</td><td class="sk-code">'+esc(l.m.no)+'</td><td class="sk-code">'+esc(l.m.jan)+'</td><td>'+(pn ? '<span class="sk-minor">('+esc(pn)+')</span> ' : '')+esc(l.m.name)+'</td><td class="num">'+(l.m.pack ? formatNum(l.m.pack) : '<span class="sk-minor" style="color:#B54708;">不明</span>')+'</td><td class="num"><b>'+formatNum(l.qty)+'</b></td>'+
-          '<td class="num"><input type="number" min="0" data-coop-over="'+esc(l.key)+'" value="'+(on ? esc(String(ov)) : '')+'" placeholder="'+l.auto+'" style="width:60px;text-align:right;border:1px solid var(--paper-line);border-radius:6px;padding:3px 5px;'+(on ? 'background:#FFFAEB;font-weight:700;' : '')+'"></td></tr>';
+          '<td class="num"><input type="number" min="0" data-coop-over="'+esc(l.key)+'" value="'+(on ? esc(String(ov)) : '')+'" placeholder="'+l.auto+'" style="width:60px;text-align:right;border:1px solid var(--paper-line);border-radius:6px;padding:3px 5px;'+(on ? 'background:#FFFAEB;font-weight:700;' : '')+'"></td><td>'+esc(l.boxes.join('・'))+'</td></tr>';
       }).join('')+
-      '<tr class="sk-total"><td colspan="6">合計</td><td class="num">'+formatNum(all)+'</td></tr></tbody></table></div>';
+      '<tr class="sk-total"><td colspan="6">合計</td><td class="num">'+formatNum(all)+'</td><td></td></tr></tbody></table></div>';
   }
   // ① ラベルの型
   html += '<h3 style="margin:22px 0 8px;font-size:15px;">① ラベルの型(企画商品の Excel)</h3>'+
@@ -21276,7 +21286,9 @@ function coopBarcodeSvg(code, w, h){
 /* labels = [{ dest: 納品先名, m: 型 }] を A4 横 4面で印刷 */
 function coopPrintLabels(labels, title){
   if(!labels.length){ appAlert('印刷するカートンマークがありません'); return; }
-  var pages = []; for(var p=0; p<labels.length; p+=4) pages.push(labels.slice(p, p+4));
+  // 納品先ごとにページを分ける(2026-12-03。1枚の紙に2つの納品先がまざらないように)
+  var pages = [], pg = null;
+  labels.forEach(function(l){ if(!pg || pg.length===4 || pg[0].dest!==l.dest){ pg = []; pages.push(pg); } pg.push(l); });
   var X = [8, 155.5], Y = [6, 111];
   var cell = function(l){
     var r = l.m, pn = coopPnOf(r), bc = coopBarcodeSvg(r.jan, 36, 6);
@@ -21287,7 +21299,7 @@ function coopPrintLabels(labels, title){
       row(8, '注文番号', esc(r.no), 'mid')+
       row(10, 'JANコード', esc(r.jan), 'big')+
       row(14, '商品名', (pn ? '(' + esc(pn) + ')<br>' : '')+esc(r.name), 'name')+
-      row(10, 'ケース入数', r.pack ? esc(String(r.pack)) : '', 'big')+
+      row(10, 'ケース入数', l.qty!==undefined ? esc(String(l.qty)) : r.pack ? esc(String(r.pack)) : '', 'big')+ // その箱に入れる数(見本は型の入数)
       row(14, '納品個口<br>数', l.n ? esc(String(l.n))+' 個口' : '<span style="display:inline-block;width:22mm;"></span>個口', 'big')+ // 見本は空ける
       row(10, '取引先名', esc(COOP_TRADER), 'big')+
     '</table>'+(bc ? '<div class="bc">'+bc+'</div>' : '')+'<div class="ft">'+esc(COOP_FOOT)+'</div>';
@@ -21309,7 +21321,7 @@ function coopPrintLabels(labels, title){
 function coopPrint(){
   var K = state.coopLabel, D = K && K.day; if(!D || !D.rows) return;
   var labels = [];
-  coopDayLines(K).lines.forEach(function(l){ if(D.dest && D.dest!==l.dest) return; for(var k=0; k<l.n; k++) labels.push({ dest: l.dest, m: l.m, n: l.n }); }); // n = その商品(その納品先)が何個口に分かれるか
+  coopDayLines(K).lines.forEach(function(l){ if(D.dest && D.dest!==l.dest) return; for(var k=0; k<l.n; k++) labels.push({ dest: l.dest, m: l.m, n: l.n, qty: l.boxes[k] }); }); // n = その商品(その納品先)が何個口に分かれるか
   coopPrintLabels(labels, 'カートンマーク_'+(D.dest ? D.dest+'_' : '')+(D.file||''));
 }
 function bindCoopLabel(){

@@ -21190,7 +21190,7 @@ function renderCoopLabel(){
   coopMasterLoad();
   var drop = function(id, attr, title, btn, hint){ return '<div class="ll-form-group shukei-drop" '+attr+'="1" style="margin:0 0 10px;"><div class="ll-form-group-title">'+title+'</div><label class="add-btn" style="display:inline-block;cursor:pointer;">📄 '+btn+'<input type="file" id="'+id+'" accept=".xlsx,.xlsm,.xls,.csv,.txt" style="display:none;"></label><span class="shukei-drop-hint">'+hint+'</span>'; };
   var items = coopItems(K), D = K.day;
-  var html = '<div class="pool-hint" style="margin:0 0 10px;">コープきんきのカートンマーク(A4 横の 4面)。<b>① 企画商品の Excel で商品ごとのラベルの型を作っておき</b>、<b>② 毎日、受注数の CSV を取り込むと、その日に使うラベルだけ</b>を納品先(きんき班別センター・北陸TC)ごと・注文番号の順に印刷します。枚数 = 受注数 ÷ ケース入数(切り上げ)。納品個口数は空けて印刷します(手で書きます)。</div>';
+  var html = '<div class="pool-hint" style="margin:0 0 10px;">コープきんきのカートンマーク(A4 横の 4面)。<b>① 企画商品の Excel で商品ごとのラベルの型を作っておき</b>、<b>② 毎日、受注数の CSV を取り込むと、その日に使うラベルだけ</b>を納品先(きんき班別センター・北陸TC)ごと・注文番号の順に印刷します。枚数 = 受注数 ÷ ケース入数(切り上げ)。<b>納品個口数</b>には、その商品(その納品先)が何個口に分かれるか(= 枚数)を入れます。受注数の CSV を取り込み直すと、前の取り込みと入れた枚数は消えて、新しい CSV で出し直します(受注の CSV は保存しません)。</div>';
   // ② その日の印刷
   html += '<h3 style="margin:14px 0 8px;font-size:15px;">② その日の印刷(受注数の CSV)</h3>'+
     drop('coopDayFile', 'data-coop-day-drop', '受注数の取り込み', 'ファイルを選んで取り込む', 'またはファイルをこの枠にドラッグ&ドロップ(CSV・Excel)。注文番号(または JAN)と数(受注数・発注数・数量 など)の列を読みます')+
@@ -21257,7 +21257,7 @@ function coopPrintLabels(labels, title){
       row(10, 'JANコード', esc(r.jan), 'big')+
       row(14, '商品名', (pn ? '(' + esc(pn) + ')<br>' : '')+esc(r.name), 'name')+
       row(10, 'ケース入数', r.pack ? esc(String(r.pack)) : '', 'big')+
-      row(14, '納品個口<br>数', '<span style="display:inline-block;width:22mm;"></span>個口', 'big')+
+      row(14, '納品個口<br>数', l.n ? esc(String(l.n))+' 個口' : '<span style="display:inline-block;width:22mm;"></span>個口', 'big')+ // 見本は空ける
       row(10, '取引先名', esc(COOP_TRADER), 'big')+
     '</table>'+(bc ? '<div class="bc">'+bc+'</div>' : '')+'<div class="ft">'+esc(COOP_FOOT)+'</div>';
   };
@@ -21278,7 +21278,7 @@ function coopPrintLabels(labels, title){
 function coopPrint(){
   var K = state.coopLabel, D = K && K.day; if(!D || !D.rows) return;
   var labels = [];
-  coopDayLines(K).lines.forEach(function(l){ if(D.dest && D.dest!==l.dest) return; for(var k=0; k<l.n; k++) labels.push({ dest: coopDestName(l.dest), m: l.m }); });
+  coopDayLines(K).lines.forEach(function(l){ if(D.dest && D.dest!==l.dest) return; for(var k=0; k<l.n; k++) labels.push({ dest: coopDestName(l.dest), m: l.m, n: l.n }); }); // n = その商品(その納品先)が何個口に分かれるか
   coopPrintLabels(labels, 'カートンマーク_'+(D.dest ? coopDestName(D.dest)+'_' : '')+(D.file||''));
 }
 function bindCoopLabel(){

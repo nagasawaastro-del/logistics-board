@@ -1198,6 +1198,46 @@ html[data-app-theme="dark"] .shukei-table td.sk-cause{color:#FDB022;}
 .mon-footer-stats div{display:flex;flex-direction:column;gap:2px;}
 .mon-footer-stats span{font-size:10px;color:var(--slate-300);}
 .mon-footer-stats b{font-family:var(--font-mono);font-size:18px;color:var(--amber-500);}
+/* モニターの配色(2026-12-03): 端末ごとに選ぶ(localStorage mon-palette)。std = 今まで(アプリの明るい/暗いに合わせる)。
+   hl = くっきり(白)、hd = くっきり(黒)、soft = やわらか。離れて見ても読めるよう、文字と背景の差を大きくする */
+.monitor.mon-theme-light .mon-nav-item{background:#fff;border-color:#C7CDD6;color:#1A2233;} /* 明るい画面で上のメニューが見えなかった */
+.monitor.mon-theme-light .mon-nav-item:hover{background:#EEF1F5;}
+.mon-pal-select{border:1px solid var(--ink-600);background:transparent;color:inherit;border-radius:16px;padding:4px 8px;font-size:12px;cursor:pointer;}
+.mon-pal-select option{color:#101828;background:#fff;}
+html .monitor.mon-pal-hl{--ink-950:#FFFFFF;--ink-900:#FFFFFF;--ink-800:#F2F4F7;--ink-700:#101828;--ink-600:#101828;--slate-500:#344054;--slate-300:#344054;--teal-500:#067647;--amber-500:#B54708;background:#fff !important;color:#000 !important;}
+html .monitor.mon-pal-hl .mon-title,html .monitor.mon-pal-hl .mon-name,html .monitor.mon-pal-hl .mon-now-task,html .monitor.mon-pal-hl .mon-next-task,html .monitor.mon-pal-hl .mon-footer-title,html .monitor.mon-pal-hl .mon-exit,html .monitor.mon-pal-hl .mon-date{color:#000 !important;}
+html .monitor.mon-pal-hl .mon-row{border:2px solid #101828;box-shadow:none;}
+html .monitor.mon-pal-hl .mon-now{background:#ECFDF3 !important;border-left-width:8px;}
+html .monitor.mon-pal-hl .mon-next{background:#EFF8FF !important;border-left-width:8px;}
+html .monitor.mon-pal-hl .mon-now-label,html .monitor.mon-pal-hl .mon-elapsed-label,html .monitor.mon-pal-hl .mon-now-meta,html .monitor.mon-pal-hl .mon-start-info,html .monitor.mon-pal-hl .mon-bar-total,html .monitor.mon-pal-hl .mon-footer-stats span,html .monitor.mon-pal-hl .mon-status-text.idle{color:#344054 !important;font-weight:700;}
+html .monitor.mon-pal-hl .mon-now.is-idle .mon-now-task,html .monitor.mon-pal-hl .mon-now.is-break .mon-now-task,html .monitor.mon-pal-hl .mon-next.is-none .mon-next-task,html .monitor.mon-pal-hl .mon-timer.idle,html .monitor.mon-pal-hl .mon-timer.is-break{color:#475467 !important;}
+html .monitor.mon-pal-hl .mon-timer,html .monitor.mon-pal-hl .mon-now-eta{color:#067647 !important;}
+html .monitor.mon-pal-hl .mon-clock,html .monitor.mon-pal-hl .mon-footer-stats b{color:#B54708 !important;}
+html .monitor.mon-pal-hl .mon-nav-item{background:#fff;border:1px solid #101828;color:#000;}
+html .monitor.mon-pal-hd{--ink-950:#000000;--ink-900:#111111;--ink-800:#1A1A1A;--ink-700:#FFFFFF;--ink-600:#FFFFFF;--slate-500:#D0D5DD;--slate-300:#E4E7EC;--teal-500:#4ADE80;--amber-500:#FDE047;background:#000 !important;color:#fff !important;}
+html .monitor.mon-pal-hd .mon-title,html .monitor.mon-pal-hd .mon-name,html .monitor.mon-pal-hd .mon-now-task,html .monitor.mon-pal-hd .mon-next-task,html .monitor.mon-pal-hd .mon-footer-title,html .monitor.mon-pal-hd .mon-exit,html .monitor.mon-pal-hd .mon-date{color:#fff !important;}
+html .monitor.mon-pal-hd .mon-row{border:2px solid #fff;box-shadow:none;}
+html .monitor.mon-pal-hd .mon-now{background:#052E16 !important;border-left-width:8px;}
+html .monitor.mon-pal-hd .mon-next{background:#0B1F3A !important;border-left-width:8px;}
+html .monitor.mon-pal-hd .mon-now-label,html .monitor.mon-pal-hd .mon-elapsed-label,html .monitor.mon-pal-hd .mon-now-meta,html .monitor.mon-pal-hd .mon-start-info,html .monitor.mon-pal-hd .mon-bar-total,html .monitor.mon-pal-hd .mon-footer-stats span,html .monitor.mon-pal-hd .mon-status-text.idle{color:#E4E7EC !important;font-weight:700;}
+html .monitor.mon-pal-hd .mon-now.is-idle .mon-now-task,html .monitor.mon-pal-hd .mon-now.is-break .mon-now-task,html .monitor.mon-pal-hd .mon-next.is-none .mon-next-task,html .monitor.mon-pal-hd .mon-timer.idle,html .monitor.mon-pal-hd .mon-timer.is-break{color:#D0D5DD !important;}
+html .monitor.mon-pal-hd .mon-timer,html .monitor.mon-pal-hd .mon-now-eta{color:#4ADE80 !important;}
+html .monitor.mon-pal-hd .mon-clock,html .monitor.mon-pal-hd .mon-footer-stats b{color:#FDE047 !important;}
+html .monitor.mon-pal-hd .mon-nav-item{background:#111;border:1px solid #fff;color:#fff;}
+html .monitor.mon-pal-soft{--ink-950:#FAF6EE;--ink-900:#FFFDF8;--ink-800:#F3EDE1;--ink-700:#D8CBB3;--ink-600:#C4B497;--slate-500:#6B5B45;--slate-300:#6B5B45;--teal-500:#2F7D4A;--amber-500:#A15C07;background:#FAF6EE !important;color:#3A2E1F !important;}
+html .monitor.mon-pal-soft .mon-title,html .monitor.mon-pal-soft .mon-name,html .monitor.mon-pal-soft .mon-now-task,html .monitor.mon-pal-soft .mon-next-task,html .monitor.mon-pal-soft .mon-footer-title,html .monitor.mon-pal-soft .mon-exit,html .monitor.mon-pal-soft .mon-date{color:#3A2E1F !important;}
+html .monitor.mon-pal-soft .mon-row{box-shadow:0 1px 3px rgba(58,46,31,.12);}
+html .monitor.mon-pal-soft .mon-now{background:#EDF5EA !important;}
+html .monitor.mon-pal-soft .mon-next{background:#EDF1F7 !important;}
+html .monitor.mon-pal-soft .mon-now-label,html .monitor.mon-pal-soft .mon-elapsed-label,html .monitor.mon-pal-soft .mon-now-meta,html .monitor.mon-pal-soft .mon-start-info,html .monitor.mon-pal-soft .mon-bar-total,html .monitor.mon-pal-soft .mon-footer-stats span,html .monitor.mon-pal-soft .mon-status-text.idle{color:#6B5B45 !important;}
+html .monitor.mon-pal-soft .mon-now.is-idle .mon-now-task,html .monitor.mon-pal-soft .mon-now.is-break .mon-now-task,html .monitor.mon-pal-soft .mon-next.is-none .mon-next-task,html .monitor.mon-pal-soft .mon-timer.idle,html .monitor.mon-pal-soft .mon-timer.is-break{color:#7A6A52 !important;}
+html .monitor.mon-pal-soft .mon-timer,html .monitor.mon-pal-soft .mon-now-eta{color:#2F7D4A !important;}
+html .monitor.mon-pal-soft .mon-clock,html .monitor.mon-pal-soft .mon-footer-stats b{color:#A15C07 !important;}
+html .monitor.mon-pal-soft .mon-nav-item{background:#FFFDF8;border:1px solid #C4B497;color:#3A2E1F;}
+html .monitor.mon-pal-hl .mon-pal-select{background:#fff !important;color:#000 !important;border-color:#101828 !important;}
+html .monitor.mon-pal-hd .mon-pal-select{background:#111 !important;color:#fff !important;border-color:#fff !important;}
+html .monitor.mon-pal-soft .mon-pal-select{background:#FFFDF8 !important;color:#3A2E1F !important;border-color:#C4B497 !important;}
+
 
 /* ---------- 今風の見た目(2026-10-17) ----------
    ・アプリの中のポップアップ(確認・お知らせ)・お知らせ(トースト)
@@ -27052,6 +27092,9 @@ function renderMonitorStaffCard(s, plan, afterBreakPlan){
     '<div class="mon-bar-total">本日計 '+fmtHM(totalMs)+'</div>'+
   '</div>';
 }
+/* モニターの配色(2026-12-03。この端末だけ覚える) */
+var MON_PALETTES = [['std','標準'],['hl','くっきり(白)'],['hd','くっきり(黒)'],['soft','やわらか']];
+function monPalette(){ var v = ''; try{ v = localStorage.getItem('mon-palette') || ''; }catch(e){} return MON_PALETTES.some(function(x){ return x[0]===v; }) ? v : 'std'; }
 function renderMonitor(){
   var present = presentStaff();
   var monPlan = null;
@@ -27077,7 +27120,9 @@ function renderMonitor(){
   '</div>';
   // モニターもアプリ全体の明るい/暗いに合わせる(2026-10-20。前はモニターだけの切り替えがあった)
   var appLight = document.documentElement.getAttribute('data-app-theme')!=='dark';
-  var monThemeClass = appLight ? ' mon-theme-light' : '';
+  var pal = monPalette();
+  var monThemeClass = pal!=='std' ? ' mon-pal-'+pal : appLight ? ' mon-theme-light' : '';
+  var monPalHtml = '<select class="mon-pal-select" id="monPalette" title="モニターの配色(この端末だけ)">'+MON_PALETTES.map(function(x){ return '<option value="'+x[0]+'"'+(pal===x[0] ? ' selected' : '')+'>🎨 '+x[1]+'</option>'; }).join('')+'</select>';
   var monThemeToggleHtml = '<button type="button" class="mon-theme-toggle" id="monThemeToggleBtn" title="明るい画面と暗い画面を切り替える(アプリ全体・この端末だけ)">'+(appLight?'🌙':'☀️')+'</button>';
   var monBackBtnHtml = '<button type="button" class="mon-back-btn" id="monBackBtn">← 戻る</button>';
   return '<div class="monitor'+monThemeClass+'"><div class="mon-inner">'+
@@ -27086,7 +27131,8 @@ function renderMonitor(){
       '<div class="mon-head-right">'+
         '<span class="mon-clock" id="monClock">'+clock+'</span>'+
         monNavHtml+
-        monThemeToggleHtml+
+        monPalHtml+
+        (pal==='std' ? monThemeToggleHtml : '')+
         '<button class="mon-exit" id="switchRoleBtn">役割を変更</button>'+
       '</div>'+
     '</div>'+
@@ -27108,6 +27154,8 @@ function renderMonitor(){
   '</div></div>';
 }
 function bindMonitor(){
+  var palSel = document.getElementById('monPalette');
+  if(palSel) palSel.addEventListener('change', function(){ try{ localStorage.setItem('mon-palette', palSel.value); }catch(e){} render(); });
   var themeToggleBtn = document.getElementById('monThemeToggleBtn');
   if(themeToggleBtn){
     themeToggleBtn.addEventListener('click', function(){

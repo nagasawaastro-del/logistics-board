@@ -850,10 +850,12 @@ details[open] > .reg-group-summary::before{transform:rotate(90deg);}
 .mon-instr{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px;padding:10px 14px;border-radius:12px;background:rgba(242,169,59,.14);border:1px solid rgba(242,169,59,.5);}
 .mon-instr-title{font-weight:700;font-size:18px;}
 .mon-instr-item{font-size:20px;padding:4px 12px;border-radius:10px;background:rgba(255,255,255,.08);}
-.mon-instr-item.is-new{background:#F2A93B;color:#111827;animation:instrBlink 1s ease-in-out 6;}
+.mon-instr-item.is-new{background:#FFC53D;color:#111827;font-weight:700;border:2px solid #111827;animation:instrBlink 1s ease-in-out 6;}
+html .monitor .mon-instr-item.is-new,html .monitor .mon-instr-item.is-new b,html .monitor .mon-instr-item.is-new small{color:#111827 !important;opacity:1 !important;}
+html .monitor .mon-instr-item.is-new{background:#FFC53D !important;}
 .mon-instr-item small{font-size:12px;opacity:.75;margin-left:4px;}
 .mon-instr-sound{font-size:12px;opacity:.8;}
-@keyframes instrBlink{0%,100%{opacity:1;}50%{opacity:.45;}}
+@keyframes instrBlink{0%,100%{box-shadow:0 0 0 0 rgba(255,197,61,0);}50%{box-shadow:0 0 0 6px rgba(255,197,61,.85);}}
 .shukei-table th,.shukei-table td{white-space:nowrap;}
 .shukei-loc{display:inline-flex;flex-direction:column;align-items:center;line-height:1.15;margin-right:6px;vertical-align:top;}
 .shukei-loc:last-child{margin-right:0;}
@@ -1234,6 +1236,15 @@ html .monitor.mon-pal-soft .mon-now.is-idle .mon-now-task,html .monitor.mon-pal-
 html .monitor.mon-pal-soft .mon-timer,html .monitor.mon-pal-soft .mon-now-eta{color:#2F7D4A !important;}
 html .monitor.mon-pal-soft .mon-clock,html .monitor.mon-pal-soft .mon-footer-stats b{color:#A15C07 !important;}
 html .monitor.mon-pal-soft .mon-nav-item{background:#FFFDF8;border:1px solid #C4B497;color:#3A2E1F;}
+html .monitor.mon-pal-hl .mon-instr{background:#FFF7E6;border:2px solid #B54708;}
+html .monitor.mon-pal-hl .mon-instr-title,html .monitor.mon-pal-hl .mon-instr-item:not(.is-new),html .monitor.mon-pal-hl .mon-instr-sound{color:#000 !important;opacity:1;}
+html .monitor.mon-pal-hl .mon-instr-item:not(.is-new){background:#fff;border:1px solid #101828;}
+html .monitor.mon-pal-hd .mon-instr{background:#1A1200;border:2px solid #FDE047;}
+html .monitor.mon-pal-hd .mon-instr-title,html .monitor.mon-pal-hd .mon-instr-item:not(.is-new),html .monitor.mon-pal-hd .mon-instr-sound{color:#fff !important;opacity:1;}
+html .monitor.mon-pal-hd .mon-instr-item:not(.is-new){background:#111;border:1px solid #fff;}
+html .monitor.mon-pal-soft .mon-instr{background:#FBEFD9;border:1px solid #C4B497;}
+html .monitor.mon-pal-soft .mon-instr-title,html .monitor.mon-pal-soft .mon-instr-item:not(.is-new),html .monitor.mon-pal-soft .mon-instr-sound{color:#3A2E1F !important;}
+html .monitor.mon-pal-soft .mon-instr-item:not(.is-new){background:#FFFDF8;}
 html .monitor.mon-pal-hl .mon-pal-select{background:#fff !important;color:#000 !important;border-color:#101828 !important;}
 html .monitor.mon-pal-hd .mon-pal-select{background:#111 !important;color:#fff !important;border-color:#fff !important;}
 html .monitor.mon-pal-soft .mon-pal-select{background:#FFFDF8 !important;color:#3A2E1F !important;border-color:#C4B497 !important;}
@@ -2067,7 +2078,7 @@ html[data-app-theme="dark"] .instr-alert{background:rgba(255,197,25,0.13) !impor
 html[data-app-theme="dark"] .instr-alert-title{color:#fab893 !important}
 html[data-app-theme="dark"] .name-tile.has-instr{background:rgba(255,197,25,0.13) !important}
 html[data-app-theme="dark"] .name-tile-instr{color:#fab893 !important}
-html[data-app-theme="dark"] .mon-instr-item.is-new{color:#a5bae8 !important}
+html[data-app-theme="dark"] .mon-instr-item.is-new{color:#111827 !important}
 html[data-app-theme="dark"] .shukei-loc-qty{color:var(--dk-muted) !important}
 html[data-app-theme="dark"] .shukei-site-btn{background:var(--dk-card) !important}
 html[data-app-theme="dark"] .sk-pick .sk-no{color:var(--dk-muted) !important}
@@ -9455,25 +9466,13 @@ function tpickPrintGroups(groups, fileTitle){
   groups = (groups||[]).filter(function(g){ return g.items && g.items.length; });
   if(!groups.length){ showToast('印刷する行がありません'); return; }
   var now = new Date(), stamp = now.getFullYear()+'/'+String(now.getMonth()+1).padStart(2,'0')+'/'+String(now.getDate()).padStart(2,'0')+' '+String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+  var css = tpickPrintCss();
   var html = groups.map(function(G){
     var total = G.items.reduce(function(a, it){ return a+it.qty; }, 0);
-    // 1ページに入る高さ: 品番の行=2、部品の行=1(SET の部品も同じ紙に出すため)
-    var pages = [], cur = [], used = 0, LIM = TPICK_ROWS_PER_PAGE*2;
-    G.items.forEach(function(it){
-      var h = 2 + (it.subs ? (it.subs.missing ? 1 : it.subs.list.length + (it.subs.note ? 1 : 0)) : 0);
-      if(cur.length && used + h > LIM){ pages.push(cur); cur = []; used = 0; }
-      cur.push(it); used += h;
-    });
-    if(cur.length) pages.push(cur);
-    var no = 0;
     // 品質区分の列はやめた(2026-10-23)。SET の部品があるときは、その場所に「部品のロケ・在庫」の列
     var hasSubs = G.items.some(function(it){ return it.subs; });
-    return pages.map(function(pg, pi){
-      var pageSum = pg.reduce(function(a, it){ return a+it.qty; }, 0), prevBlock = null, prevLoc = null;
-      var rows = pg.map(function(it){
-        no++;
-        var showB = it.block!==prevBlock, showL = showB || it.loc!==prevLoc; prevBlock = it.block; prevLoc = it.loc;
-        return '<tr><td rowspan="2" class="c">'+no+'</td><td rowspan="2" class="c blk">'+(showB ? esc(it.block) : '')+'</td><td rowspan="2" class="loc">'+(showL ? esc(tpickLocText(it.loc)) : '')+'</td>'+
+    function itemRows(it, no, showB, showL){
+        return '<tbody class="it"><tr><td rowspan="2" class="c">'+no+'</td><td rowspan="2" class="c blk">'+(showB ? esc(it.block) : '')+'</td><td rowspan="2" class="loc">'+(showL ? esc(tpickLocText(it.loc)) : '')+'</td>'+
           '<td class="code">'+esc(it.code)+'</td>'+(hasSubs ? '<td rowspan="2"></td>' : '')+'<td rowspan="2" class="q">'+(it.subs && it.subs.extra ? setBomQtyText(it.qty, it.subs.extra)+'<div style="font-size:10px;font-weight:400;">'+formatNum(it.subs.extra)+'は入庫</div>' : formatNum(it.qty))+'</td><td rowspan="2" class="chk"></td></tr>'+
           '<tr><td class="name">'+esc(it.name)+'</td></tr>'+
           (it.subs ? (it.subs.missing ? '<tr class="sub"><td></td><td class="c">部品</td><td colspan="5" class="warn">構成が未登録です(管理 → セット構成 で登録すると、ここに部品が出ます)</td></tr>' :
@@ -9481,16 +9480,83 @@ function tpickPrintGroups(groups, fileTitle){
               return '<tr class="sub"><td></td><td class="c">'+(ci===0 ? '部品'+(it.subs.pattern ? '<div class="pt">'+esc(it.subs.pattern)+'</div>' : '') : '')+'</td><td></td>'+
                 '<td class="scode">└ <b>'+esc(c.code)+'</b> '+esc(c.name)+' <span class="per">'+setBomPerText(c.per, c.y)+'</span></td>'+
                 '<td class="sinfo"><div class="sloc">'+esc(c.locs || '棚なし')+'</div><div class="sstk'+(c.short ? ' warn' : '')+'">'+esc(c.stockText)+'</div></td><td class="q sq">'+formatNum(c.need)+'</td><td class="chk"></td></tr>';
-            }).join('')+(it.subs.note ? '<tr class="sub"><td></td><td class="c">'+(it.subs.list.length ? '' : '部品')+'</td><td></td><td colspan="4" class="scode">└ '+esc(it.subs.note)+'</td></tr>' : '')) : '');
-      }).join('');
-      return '<div class="pg"><div class="top"><div class="pn">'+(pi+1)+' / '+pages.length+'</div><h1>トータルピッキングリスト</h1><div class="dt">日付: '+esc(stamp)+'</div></div>'+
+            }).join('')+(it.subs.note ? '<tr class="sub"><td></td><td class="c">'+(it.subs.list.length ? '' : '部品')+'</td><td></td><td colspan="4" class="scode">└ '+esc(it.subs.note)+'</td></tr>' : '')) : '')+'</tbody>';
+    }
+    function head(pn, pcount, pageSum){
+      return '<div class="top"><div class="pn">'+pn+' / '+pcount+'</div><h1>トータルピッキングリスト</h1><div class="dt">日付: '+esc(stamp)+'</div></div>'+
         '<div class="meta"><div><div class="biz">'+esc(G.biz||'')+'</div><div class="who">'+esc(G.label)+'</div><div class="day"><span>出荷日</span><b>'+esc(G.day||'')+'</b></div></div>'+
-        '<div class="sums"><div>総合計 <b>'+formatNum(total)+'</b></div><div>ページ合計 <b>'+formatNum(pageSum)+'</b></div></div></div>'+
-        '<table><thead><tr><th>No.</th><th>ブロック</th><th>ロケーション</th><th>商品ID / 商品名</th>'+(hasSubs ? '<th>部品のロケ・在庫</th>' : '')+'<th>引当数</th><th>済</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+        '<div class="sums"><div>総合計 <b>'+formatNum(total)+'</b></div><div>ページ合計 <b>'+formatNum(pageSum)+'</b></div></div></div>';
+    }
+    var thead = '<thead><tr><th>No.</th><th>ブロック</th><th>ロケーション</th><th>商品ID / 商品名</th>'+(hasSubs ? '<th>部品のロケ・在庫</th>' : '')+'<th>引当数</th><th>済</th></tr></thead>';
+    // ページ分け(2026-12-04): 品番ごと(SET の部品も一緒)の本当の高さを測り、品番と部品が別のページに分かれないように詰める。
+    // 前は「部品の行=1行」と見積もっていたが、部品の行はロケと在庫の2段で高く、ページからあふれた部品だけが次のページへ出ていた。
+    var M = tpickMeasure(css, head(1, 1, 0), thead, G.items.map(function(it, i){ return itemRows(it, i+1, true, true); }), G.footHtml || '');
+    var pages = [], cur = [], used = 0;
+    if(M){
+      var LIM = M.page - M.head - 12; // 少し余裕
+      G.items.forEach(function(it, i){
+        var h = M.items[i];
+        if(cur.length && used + h > LIM){ pages.push(cur); cur = []; used = 0; }
+        cur.push(it); used += h;
+      });
+      if(cur.length) pages.push(cur);
+      // 最後のページに下の注意書き(footHtml)が入らないときは、最後の品番を次のページへ
+      if(M.foot && pages.length){
+        var last = pages[pages.length-1], lu = last.reduce(function(a, it){ return a+M.items[G.items.indexOf(it)]; }, 0);
+        if(lu + M.foot > LIM && last.length > 1){
+          var moved = [];
+          while(last.length > 1 && lu + M.foot > LIM){ var x = last.pop(); lu -= M.items[G.items.indexOf(x)]; moved.unshift(x); }
+          pages.push(moved);
+        }
+      }
+    } else {
+      // 測れないとき: 品番の行=2、部品の行=2(ロケと在庫の2段)で見積もる
+      var LIM2 = TPICK_ROWS_PER_PAGE*2;
+      G.items.forEach(function(it){
+        var h = 2 + (it.subs ? (it.subs.missing ? 1 : (it.subs.list.length + (it.subs.note ? 1 : 0))*2) : 0);
+        if(cur.length && used + h > LIM2){ pages.push(cur); cur = []; used = 0; }
+        cur.push(it); used += h;
+      });
+      if(cur.length) pages.push(cur);
+    }
+    var no = 0;
+    return pages.map(function(pg, pi){
+      var pageSum = pg.reduce(function(a, it){ return a+it.qty; }, 0), prevBlock = null, prevLoc = null;
+      var rows = pg.map(function(it){
+        no++;
+        var showB = it.block!==prevBlock, showL = showB || it.loc!==prevLoc; prevBlock = it.block; prevLoc = it.loc;
+        return itemRows(it, no, showB, showL);
+      }).join('');
+      return '<div class="pg">'+head(pi+1, pages.length, pageSum)+'<table>'+thead+rows+'</table>'+
         (pi===pages.length-1 && G.footHtml ? G.footHtml : '')+'</div>';
     }).join('');
   }).join('');
-  var css = '@page{size:A4 portrait;margin:10mm;} .pg{page-break-after:always;break-after:page;} .pg:last-child{page-break-after:auto;break-after:auto;}'+
+  printHtmlDoc(fileTitle || 'トータルピッキングリスト', html, css);
+}
+/* トータルピッキングの印刷: 見えない枠(A4 の幅)に同じ見た目で並べて、見出し・品番ごと・下の注意書きの高さ(px)を測る */
+function tpickMeasure(css, headHtml, thead, itemHtmls, footHtml){
+  try{
+    var fr = document.createElement('iframe');
+    fr.style.cssText = 'position:fixed;left:-3000px;top:0;width:900px;height:1200px;border:0;visibility:hidden;';
+    document.body.appendChild(fr);
+    var d = fr.contentWindow.document;
+    d.open();
+    d.write('<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:"Yu Gothic UI","Meiryo","Hiragino Sans",sans-serif;color:#101828;margin:0;}'+css+'</style></head><body>'+
+      '<div id="pgbox" style="width:190mm;height:277mm;"></div><div style="width:190mm;"><div id="hd">'+headHtml+'<table>'+thead+'</table></div>'+
+      '<table id="tb">'+thead+itemHtmls.join('')+'</table><div id="ft">'+footHtml+'</div></div></body></html>');
+    d.close();
+    var page = d.getElementById('pgbox').getBoundingClientRect().height;
+    var headH = d.getElementById('hd').getBoundingClientRect().height;
+    var bodies = d.querySelectorAll('#tb > tbody.it');
+    var items = Array.prototype.map.call(bodies, function(b){ return b.getBoundingClientRect().height; });
+    var ft = d.getElementById('ft'), foot = footHtml ? ft.getBoundingClientRect().height + 10 : 0;
+    fr.remove();
+    if(!page || items.length !== itemHtmls.length) return null;
+    return { page: page, head: headH, items: items, foot: foot };
+  }catch(e){ return null; }
+}
+function tpickPrintCss(){
+  return '@page{size:A4 portrait;margin:10mm;} .pg{page-break-after:always;break-after:page;} .pg:last-child{page-break-after:auto;break-after:auto;} tbody.it{break-inside:avoid;page-break-inside:avoid;}'+
     '.top{display:flex;align-items:flex-start;justify-content:space-between;} .top h1{font-size:22px;margin:4px 0 8px;letter-spacing:.1em;} .pn,.dt{font-size:12px;} .dt{margin-top:22px;}'+
     '.meta{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:8px;} .biz{font-size:14px;border-bottom:1px solid #000;display:inline-block;min-width:200px;margin-bottom:4px;}'+
     '.who{font-size:22px;font-weight:800;margin:2px 0 6px;} .day{display:inline-flex;border:1.5px solid #000;} .day span{background:#ddd;padding:6px 14px;border-right:1.5px solid #000;font-size:13px;} .day b{padding:4px 18px;font-size:20px;font-weight:500;}'+
@@ -9499,7 +9565,6 @@ function tpickPrintGroups(groups, fileTitle){
     'td.c{text-align:center;} td.q{text-align:right;font-size:24px;font-weight:700;width:76px;} td.code{font-size:16px;font-weight:700;letter-spacing:.02em;} td.loc{font-size:16px;font-weight:700;letter-spacing:.02em;} td.blk{font-size:15px;font-weight:700;} td.name{background:#eee;font-size:12.5px;} td.chk{width:34px;} td.num,th.num{text-align:right;}'+
     'tr.sub td{font-size:11.5px;height:16px;border-top:1px dashed #98A2B3;} tr.sub td.scode{padding-left:14px;} tr.sub .per{color:#475467;} tr.sub td.sq{font-size:15px;} tr.sub td.sinfo{font-size:11px;line-height:1.3;} tr.sub .sloc{font-weight:700;font-size:12px;} tr.sub .sstk{font-size:11px;} tr.sub .pt{font-size:9px;}'+
     '.warn{color:#B42318;font-weight:700;} .foot{margin-top:8px;font-size:11.5px;border:1px solid #000;padding:5px 7px;}';
-  printHtmlDoc(fileTitle || 'トータルピッキングリスト', html, css);
 }
 /* 取り込んだCSVの分(作業記録と同じ番号)を印刷。bids: 印刷する番号の id の並び */
 async function tpickPrintSaved(taskId, bids, src, skipBomCheck){

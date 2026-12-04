@@ -25429,12 +25429,41 @@ function autoConfirmReservations(plan){
     });
   });
 }
+/* 今の作業が処理済み(残り0)なのに、その作業の記録を続けている人(梱包・片付けの途中など)への手待ち作業の案は、
+   すぐには確定せず「今の作業が終わったら」の指示として自動で確定する(2026-12-04)。
+   前は、作業を終えるボタンを押すまで次の指示が出ず、モニターの「次の作業」が「指示待ち」のままだった */
+function autoConfirmAfterProcessed(plan){
+  return plan.proposals.filter(function(p){
+    if(p.tier!=='next' || !p.taskId) return false;
+    var info = plan.staff[p.staffId];
+    if(!info || !info.currentTaskId || info.currentTaskId==='BREAK' || info.currentTaskId===p.taskId) return false;
+    if(!(info.remainMin>=AUTO_CONFIRM_MIN_WORK_MIN)) return false;
+    return !plan.confirmed.some(function(it){
+      if(it.staffId!==p.staffId) return false;
+      if(it.progress==='pending') return true;
+      if(it.progress!=='notFollowed') return false;
+      if(it.taskId===p.taskId) return true;
+      return !!(it.auto || it.tier==='manual') && plan.nowMs-new Date(it.confirmedAt).getTime() < AUTO_CONFIRM_IGNORED_HOLD_MS;
+    });
+  }).map(function(p){
+    return { staffId: p.staffId, taskId: p.taskId, afterTaskId: plan.staff[p.staffId].currentTaskId, capQty: null, reason: p.reason||'' };
+  });
+}
+function autoConfirmAfterAll(plan, targets){
+  var seen = {};
+  (targets||[]).forEach(function(p){ seen[p.staffId] = true; });
+  return autoConfirmReservations(plan).concat(autoConfirmAfterProcessed(plan)).filter(function(r){
+    if(seen[r.staffId]) return false;
+    seen[r.staffId] = true;
+    return true;
+  });
+}
 async function checkAutoConfirmStaffing(){
   if(autoConfirmBusy || !canAutoWrite()) return;
   if(!state.staffingSettings || state.staffingSettings.autoConfirm===false) return;
   if(!state.day || state.day.date!==todayStr() || isUnverified(state.day)) return;
   var plan = computeTodayStaffingPlanNow();
-  if(!plan || !(autoConfirmTargets(plan).length || autoConfirmReservations(plan).length)) return;
+  if(!plan || !(autoConfirmTargets(plan).length || autoConfirmAfterAll(plan, []).length)) return;
   if(Date.now()-autoConfirmLastAt < AUTO_CONFIRM_MIN_INTERVAL_MS) return;
   autoConfirmBusy = true;
   autoConfirmLastAt = Date.now();
@@ -25447,7 +25476,7 @@ async function checkAutoConfirmStaffing(){
     state.staffingSuggestionLoaded = true;
     plan = computeTodayStaffingPlanNow();
     var targets = plan ? autoConfirmTargets(plan) : [];
-    var resv = plan ? autoConfirmReservations(plan).filter(function(r){ return !targets.some(function(p){ return p.staffId===r.staffId; }); }) : [];
+    var resv = plan ? autoConfirmAfterAll(plan, targets) : [];
     if(!targets.length && !resv.length) return;
     var nowIso = new Date().toISOString();
     var items = normalizeConfirmedInstructions(prev);
@@ -25458,7 +25487,7 @@ async function checkAutoConfirmStaffing(){
     // 作業完了後の配置予定: 「今の作業が終わったら開始する」指示として(手で確定したときと同じ形)
     resv.forEach(function(r){
       items.push({ id: uid(), staffId: r.staffId, taskId: r.taskId, tier: 'after', fromTaskId: r.afterTaskId, startAfterTaskId: r.afterTaskId,
-        expectedQty: Math.round(r.capQty||0), reason: r.reason||'', confirmedAt: nowIso, auto: true });
+        expectedQty: r.capQty===null ? null : Math.round(r.capQty||0), reason: r.reason||'', confirmedAt: nowIso, auto: true });
     });
     var sug = Object.assign({}, prev, {
       version: 2, date: dateStr, status: 'confirmed', confirmedAt: nowIso,

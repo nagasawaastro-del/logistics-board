@@ -10044,13 +10044,23 @@ function clientMapRows(rows, headerRow, cols, kind){
   var head = rows[headerRow-1] || [];
   var ix = {}; Object.keys(cols||{}).forEach(function(f){ var i = head.indexOf(cols[f]); if(i!==-1) ix[f] = i; });
   var need = CLIENT_KINDS[kind].fields.filter(function(f){ return f[2]; }).map(function(f){ return f[0]; });
-  var out = [], skipped = 0;
+  var out = [], skipped = 0, skipList = [], skipZero = 0;
+  var fLabel = function(f){ var d = CLIENT_KINDS[kind].fields.filter(function(fd){ return fd[0]===f; })[0]; return d ? d[1] : f; };
   rows.slice(headerRow).forEach(function(r){
     if(!r.some(function(v){ return v; })) return;
     var o = {};
     Object.keys(ix).forEach(function(f){ o[f] = r[ix[f]] || ''; });
-    if(o.supplier==='0') o.supplier = ''; // ロジザードの直接入荷は取引先が 0(入荷は仕入先が空の行を取り込まない)
-    if(need.some(function(f){ return !o[f]; })){ skipped++; return; }
+    var supZero = o.supplier==='0';
+    if(supZero) o.supplier = ''; // ロジザードの直接入荷は取引先が 0(入荷は仕入先が空の行を取り込まない)
+    var emp = need.filter(function(f){ return !o[f]; });
+    if(emp.length){
+      // 取り込まなかった行は、取込のあとに一覧で見せる(2026-12-04)
+      skipped++;
+      var why = (supZero && emp.length===1 && emp[0]==='supplier') ? '取引先が 0(直接入荷)' : emp.map(fLabel).join('・')+'が空';
+      if(supZero && emp.length===1 && emp[0]==='supplier') skipZero++;
+      skipList.push({ date: o.date!==undefined ? (clientParseDate(o.date) || String(o.date)) : '', no: o.no || '', lineNo: o.lineNo || '', code: o.code || o.setCode || '', name: o.name || o.setName || '', qty: o.qty!==undefined ? o.qty : (o.setQty!==undefined ? o.setQty : ''), why: why });
+      return;
+    }
     if(kind==='set'){
       var codes = String(o.partCode).split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean);
       var names = String(o.partName||'').split(/\r?\n/), pers = String(o.partPer===undefined ? '' : o.partPer).split(/\r?\n/), tots = String(o.partQty===undefined ? '' : o.partQty).split(/\r?\n/);
@@ -10072,7 +10082,17 @@ function clientMapRows(rows, headerRow, cols, kind){
     if(o.due!==undefined) o.due = clientParseDate(o.due) || o.due;
     out.push(o);
   });
-  return { rows: out, skipped: skipped, missingCols: need.filter(function(f){ return ix[f]===undefined; }) };
+  return { rows: out, skipped: skipped, skipList: skipList, skipZero: skipZero, missingCols: need.filter(function(f){ return ix[f]===undefined; }) };
+}
+/* 取り込まなかった行の一覧(取込の枠の中。2026-12-04) */
+function clientSkipHtml(c){
+  var L = c.skipList;
+  if(!L || !L.length || c.skipKey!==c.clientId+'|'+c.kind) return '';
+  var why = {}; L.forEach(function(x){ why[x.why] = (why[x.why] || 0) + 1; });
+  return '<details class="cd-skip" style="margin-top:6px;"'+(c.skipOpen ? ' open' : '')+'><summary style="cursor:pointer;font-weight:700;color:#B54708;">⚠️ 「'+esc(c.skipFile||'')+'」で取り込まなかった行 '+formatNum(L.length)+'行('+esc(Object.keys(why).map(function(k){ return k+' '+formatNum(why[k])+'行'; }).join('・'))+')</summary>'+
+    '<div style="max-height:320px;overflow:auto;margin-top:4px;"><table class="report-table" style="font-size:12px;"><thead><tr><th>日付</th><th>伝票番号</th><th>行</th><th>品番</th><th>商品名</th><th>数</th><th>取り込まなかった理由</th></tr></thead><tbody>'+
+    L.map(function(x){ return '<tr><td style="white-space:nowrap;">'+esc(x.date)+'</td><td>'+esc(x.no)+'</td><td>'+esc(x.lineNo)+'</td><td>'+esc(x.code)+'</td><td>'+esc(x.name)+'</td><td style="text-align:right;">'+esc(String(x.qty))+'</td><td style="white-space:nowrap;">'+esc(x.why)+'</td></tr>'; }).join('')+
+    '</tbody></table></div><button type="button" class="ll-btn" id="cdSkipClose" style="margin-top:4px;">この一覧を閉じる</button></details>';
 }
 function renderClientData(){
   var c = clientDataState();
@@ -10102,7 +10122,7 @@ function renderClientData(){
         '<label class="add-btn" style="display:inline-block;cursor:pointer;">📄 ファイルを選んで取り込む<input type="file" id="cdFile" accept=".csv,.txt,.xlsx,.xls" style="display:none;"></label>'+
         '<span class="shukei-drop-hint">またはファイルをこの枠にドラッグ&ドロップ</span>'+
         '<div style="margin-top:6px;"><label class="sk-minor"><input type="checkbox" id="cdForceMap"'+(c.forceMap ? ' checked' : '')+'> 列の対応を見直してから取り込む</label></div>'+
-        (c.msg ? '<div class="vc-import-status" style="margin-top:6px;">'+esc(c.msg)+'</div>' : '')+'</div>';
+        (c.msg ? '<div class="vc-import-status" style="margin-top:6px;">'+esc(c.msg)+'</div>' : '')+clientSkipHtml(c)+'</div>';
   }else{
     var headRow = f.rows[(c.headerRow||1)-1] || [];
     var opts = function(fid){ var cur = (c.cols||{})[fid] || ''; return '<option value="">(なし)</option>'+headRow.map(function(h){ return h ? '<option value="'+esc(h)+'"'+(h===cur ? ' selected' : '')+'>'+esc(h)+'</option>' : ''; }).join(''); };
@@ -10112,7 +10132,7 @@ function renderClientData(){
         '<span>見出しの行 <input type="number" id="cdHeaderRow" min="1" max="20" value="'+(c.headerRow||1)+'" style="width:60px;"> 行目</span>'+
         '<button type="button" class="ll-btn" id="cdFileCancel" style="margin-left:auto;">やめる</button></div>'+
       '<div class="cd-map">'+K.fields.filter(function(fd){ return !fd[3]; }).map(function(fd){ return '<label><span>'+esc(fd[1])+(fd[2] ? '<b style="color:#B42318;">*</b>' : '')+'</span><select data-cd-col="'+fd[0]+'">'+opts(fd[0])+'</select></label>'; }).join('')+'</div>'+
-      '<div class="sk-minor" style="margin:6px 0;">* は必ず対応させる項目。取り込める行 '+formatNum(mapped.rows.length)+'行'+(mapped.skipped ? '・必須の項目が空で外す行 '+formatNum(mapped.skipped)+'行' : '')+(mapped.missingCols.length ? '・<span style="color:#B42318;">まだ対応させていない必須の項目: '+esc(mapped.missingCols.map(function(x){ return K.fields.filter(function(fd){ return fd[0]===x; })[0][1]; }).join('・'))+'</span>' : '')+'</div>'+
+      '<div class="sk-minor" style="margin:6px 0;">* は必ず対応させる項目。取り込める行 '+formatNum(mapped.rows.length)+'行'+(mapped.skipped ? '・取り込まない行 '+formatNum(mapped.skipped)+'行'+(mapped.skipZero ? '(うち取引先が 0 の直接入荷 '+formatNum(mapped.skipZero)+'行)' : '') : '')+(mapped.missingCols.length ? '・<span style="color:#B42318;">まだ対応させていない必須の項目: '+esc(mapped.missingCols.map(function(x){ return K.fields.filter(function(fd){ return fd[0]===x; })[0][1]; }).join('・'))+'</span>' : '')+'</div>'+
       (prevRows.length ? '<div style="overflow-x:auto;"><table class="report-table" style="font-size:12px;"><thead><tr>'+K.fields.filter(function(fd){ return !fd[3]; }).map(function(fd){ return '<th>'+esc(fd[1])+'</th>'; }).join('')+'</tr></thead><tbody>'+
         prevRows.map(function(r){ return '<tr>'+K.fields.filter(function(fd){ return !fd[3]; }).map(function(fd){ return '<td>'+esc(r[fd[0]]===undefined ? '' : String(r[fd[0]]))+'</td>'; }).join('')+'</tr>'; }).join('')+'</tbody></table></div><div class="sk-minor">はじめの5行の見本</div>' : '')+
       (kind==='inb' ? '<div class="sk-minor" style="margin-top:6px;">この取込の区分: <b>'+esc((CLIENT_INB_MODES.filter(function(m){ return m[0]===(c.inbMode||'case'); })[0]||[])[1]||'')+'</b></div>' : '')+
@@ -10361,12 +10381,13 @@ async function clientDoImport(c, mapped){
   var cname = ((state.clientDefs.clients||[]).filter(function(x){ return x.id===c.clientId; })[0] || {}).name || '';
   if(repId) await appendAuditLog({ action:'セット指示書を置き換え', target: cname+' / '+CLIENT_KINDS[c.kind].label, before: repOldFile+'・'+repOld+'行', after: file.name+'・'+added+'行'+(dup ? '(ほかの取込と同じ '+dup+'行は入れない)' : '') });
   else if(added || upd || fill) await appendAuditLog({ action:'荷主データを取込', target: cname+' / '+CLIENT_KINDS[c.kind].label, before:null, after: file.name+'・'+added+'行'+(upd ? '・上書き '+upd+'行' : '')+(fill ? '・出荷先センターを入れた '+fill+'行' : '')+'('+months.join('・')+')'+(dup ? '・取り込み済み '+dup+'行' : '') });
-  c.msg = !okAll ? '⚠️ 一部の月を保存できませんでした' : (c.kind==='inb' || c.kind==='ship') ? '「'+file.name+'」を取り込みました: 新しい行 '+added+'行・上書き '+upd+'行('+months.join('・')+')'+(mapped.skipped ? '。仕入先などが空の '+mapped.skipped+'行は入れていません' : '')+(remN ? '。前に入っていた仕入先が空の '+remN+'行を消しました' : '')+(dupFix ? '。だぶっていた古い行 '+dupFix+'行をまとめました' : '') : added ? '「'+file.name+'」から '+added+'行を取り込みました('+months.join('・')+')'+(dup ? '。前に取り込んだ '+dup+'行は入れていません' : '')+(fill ? '。前に取り込んだ '+fill+'行に出荷先センターを入れました' : '') : fill ? '「'+file.name+'」は取り込み済みでした。前に取り込んだ '+fill+'行に出荷先センターを入れました' : '「'+file.name+'」は全部取り込み済みでした('+dup+'行)。何も足していません';
+  c.msg = !okAll ? '⚠️ 一部の月を保存できませんでした' : (c.kind==='inb' || c.kind==='ship') ? '「'+file.name+'」を取り込みました: 新しい行 '+added+'行・上書き '+upd+'行('+months.join('・')+')'+(mapped.skipped ? '。'+(mapped.skipZero===mapped.skipped ? '取引先が 0(直接入荷)の ' : '取引先などが空の ')+mapped.skipped+'行は入れていません(下の一覧)' : '')+(remN ? '。前に入っていた仕入先が空の '+remN+'行を消しました' : '')+(dupFix ? '。だぶっていた古い行 '+dupFix+'行をまとめました' : '') : added ? '「'+file.name+'」から '+added+'行を取り込みました('+months.join('・')+')'+(dup ? '。前に取り込んだ '+dup+'行は入れていません' : '')+(fill ? '。前に取り込んだ '+fill+'行に出荷先センターを入れました' : '') : fill ? '「'+file.name+'」は取り込み済みでした。前に取り込んだ '+fill+'行に出荷先センターを入れました' : '「'+file.name+'」は全部取り込み済みでした('+dup+'行)。何も足していません';
   if(repId){
     c.msg = !okAll ? '⚠️ 一部の月を保存できませんでした(置き換えの途中です。もう一度同じファイルで置き換えてください)' : '「'+repOldFile+'」を「'+file.name+'」で置き換えました: 前の '+repOld+'行 → '+added+'行'+(dup ? '(ほかの取込と同じ '+dup+'行は入れていません)' : '')+'。伝票ごとの完了日は残しています';
     c.setReplace = null; c.setReplaceFile = null; c.setReplaceClient = null;
   }
   c.msg += setChkMsg;
+  c.skipList = mapped.skipList || []; c.skipFile = file.name; c.skipKey = c.clientId+'|'+c.kind; c.skipOpen = false;
   showToast(c.msg);
   c.file = null; c.data = null; if(state.cdCache) Object.keys(state.cdCache).forEach(function(k){ if(k.indexOf('client-data:')===0) delete state.cdCache[k]; });
   c.month = months.slice(-1)[0] || c.month; c.forceMap = false;
@@ -10421,6 +10442,7 @@ function bindClientData(){
     try{
       var rows = await clientReadFile(file);
       if(!rows.length){ c.msg = 'ファイルに行がありません'; render(); return; }
+      c.skipList = null;
       var saved = await loadKeyJson(clientMapKey(c.clientId, c.kind), function(){ return null; });
       c.file = { name: file.name, rows: rows }; c.msg = '';
       c.headerRow = (saved && saved.headerRow) || 1;
@@ -10450,6 +10472,11 @@ function bindClientData(){
         && !(c.kind==='ship' && saved.cols.center===undefined); // 納品センターの項目を足す前の対応は、1回だけ列を確かめてもらう(人の名前の列を黙って取り込まないため)
       var mapped0 = clientMapRows(rows, c.headerRow, c.cols, c.kind);
       if(savedOk && !c.forceMap && !mapped0.missingCols.length && mapped0.rows.length){ await clientDoImport(c, mapped0); return; }
+      if(savedOk && !c.forceMap && !mapped0.missingCols.length && !mapped0.rows.length && mapped0.skipped){
+        c.msg = '「'+file.name+'」は取り込む行がありませんでした: '+(mapped0.skipZero===mapped0.skipped ? '全部の行('+mapped0.skipped+'行)が取引先 0(直接入荷)で、取り込まない決まりの行です' : '全部の行('+mapped0.skipped+'行)が取り込まない行でした')+'(下の一覧)';
+        c.skipList = mapped0.skipList; c.skipFile = file.name; c.skipKey = c.clientId+'|'+c.kind; c.skipOpen = true;
+        c.file = null; c.cols = null; render(); return;
+      }
     }catch(e){ c.msg = '⚠️ 読めませんでした: '+((e && e.message) || ''); c.file = null; }
     render();
   };
@@ -10469,6 +10496,10 @@ function bindClientData(){
   document.querySelectorAll('[data-cd-col]').forEach(function(el){ el.addEventListener('change', function(){ c.cols = c.cols || {}; c.cols[el.getAttribute('data-cd-col')] = el.value; render(); }); });
   var fc = document.getElementById('cdFileCancel');
   if(fc) fc.addEventListener('click', function(){ c.file = null; c.cols = null; render(); });
+  var skc = document.getElementById('cdSkipClose');
+  if(skc) skc.addEventListener('click', function(){ c.skipList = null; render(); });
+  var skd = document.querySelector('details.cd-skip');
+  if(skd) skd.addEventListener('toggle', function(){ c.skipOpen = skd.open; });
   var src = document.getElementById('cdSetReplaceCancel');
   if(src) src.addEventListener('click', function(){ c.setReplace = null; c.setReplaceFile = null; c.setReplaceClient = null; render(); });
   var imb = document.getElementById('cdImport');

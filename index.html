@@ -10096,6 +10096,7 @@ function renderClientData(){
     imp = '<div class="ll-form-group shukei-drop" data-cd-drop="1" style="margin:0 0 10px;">'+
         '<div class="ll-form-group-title">'+esc(K.label)+'の取り込み</div>'+
         '<div class="pool-hint" style="margin:0 0 6px;">ロジザードから出力した'+esc(K.label)+'の CSV(Excel も可)を選ぶか、この枠にドラッグ&ドロップしてください(1回に1ファイル)。列の対応は覚えているので、次からはそのまま取り込みます。同じ'+(kind==='set' ? '指示' : '伝票の同じ行')+'は、2回取り込んでもだぶりません。</div>'+
+        (kind==='set' && c.setReplace && c.setReplaceClient===c.clientId ? '<div class="vc-import-status" style="margin:0 0 8px;border:2px solid #B54708;">🔁 <b>置き換え</b>: 次に取り込むファイルで「'+esc(c.setReplaceFile||'')+'」を置き換えます(前の行は消して、このファイルの行に入れ替えます。伝票ごとの完了日は残します) <button type="button" class="ll-btn" id="cdSetReplaceCancel">置き換えをやめる</button></div>' : '')+
         (kind==='set' ? '<div class="ch-row" style="margin:0 0 8px;"><label class="ch-field"><span>作業日(指示書に日付が無いとき)</span><input type="date" id="cdSetDate" value="'+esc(c.setWorkDate || todayStr())+'"></label></div>' : '')+
         (kind==='inb' ? '<div style="margin:0 0 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><b>この取込の区分</b><select id="cdInbMode">'+CLIENT_INB_MODES.map(function(m){ return '<option value="'+m[0]+'"'+((c.inbMode||'case')===m[0] ? ' selected' : '')+'>'+esc(m[1])+'</option>'; }).join('')+'</select><span class="sk-minor">取り込んだあとも、下の表で伝票ごとに直せます</span></div>' : '')+
         '<label class="add-btn" style="display:inline-block;cursor:pointer;">📄 ファイルを選んで取り込む<input type="file" id="cdFile" accept=".csv,.txt,.xlsx,.xls" style="display:none;"></label>'+
@@ -10251,14 +10252,51 @@ async function clientDoImport(c, mapped){
   var file = c.file, impId = 'i'+Date.now().toString(36), now = new Date().toISOString(), who = (state.managerSession && state.managerSession.user) ? '管理者' : '';
   var byMonth = {};
   var inbMode = c.kind==='inb' ? (c.inbMode || 'case') : '';
+  // セット指示書の置き換え(2026-12-04): 間違っていた指示書を、直したファイルの中身にそっくり入れ替える。
+  // 取込の番号はそのまま使うので、伝票ごとの完了日(setDone「取込|伝票」)は残る。手で直した作る数(setEdits)は元に戻す
+  var repId = (c.kind==='set' && c.setReplace && c.setReplaceClient===c.clientId) ? c.setReplace : '', repMonth = '', repOld = 0, repOldFile = c.setReplaceFile || '';
+  if(repId){
+    var NLr = String.fromCharCode(10);
+    var clR = ((state.clientDefs && state.clientDefs.clients) || []).filter(function(x){ return x.id===c.clientId; })[0];
+    var keepImpR = c.setImp; c.setImp = repId; var S0 = clR ? clientSetSel(clR) : null; c.setImp = keepImpR;
+    repMonth = (S0 && S0.mode===repId) ? S0.docMonth : '';
+    if(!repMonth){ c.setReplace = null; c.file = null; c.data = null; await appAlert('置き換える指示書(「'+repOldFile+'」)が見つかりませんでした。荷主ページの「セット指示書の作り直し」で、もう一度選んでください。'); render(); return; }
+    if(!(await appConfirm('「'+repOldFile+'」を、「'+file.name+'」の中身で置き換えますか?'+NLr+NLr+'・前の行は消して、このファイルの行(' +mapped.rows.length+'行)に入れ替えます'+NLr+'・伝票ごとの完了日は残します(同じ伝票番号のとき)'+NLr+'・手で直した作る数は元に戻します'))){ c.file = null; c.data = null; render(); return; }
+    impId = repId;
+  }
   if(c.kind==='set'){ var wd = c.setWorkDate || todayStr(); mapped.rows.forEach(function(r){ if(!r.date) r.date = wd; }); c.setFrom = c.setTo = mapped.rows.length ? mapped.rows[0].date : wd; c.setImp = impId; }
   mapped.rows.forEach(function(r){ var m = (r.date || todayStr()).slice(0,7); (byMonth[m] = byMonth[m] || []).push(Object.assign({ imp: impId }, r, inbMode ? { mode: inbMode } : {})); });
-  var months = Object.keys(byMonth).sort(), okAll = true, added = 0, dup = 0, upd = 0, remN = 0, dupFix = 0, fill = 0;
+  var months = Object.keys(byMonth);
+  if(repMonth && months.indexOf(repMonth)===-1) months.push(repMonth);
+  months.sort();
+  var okAll = true, added = 0, dup = 0, upd = 0, remN = 0, dupFix = 0, fill = 0;
   for(var i=0; i<months.length; i++){
-    var m = months[i], list = byMonth[m], addN = 0, dupN = 0;
+    var m = months[i], list = byMonth[m] || [], addN = 0, dupN = 0, repOldM = 0;
     var updN = 0, fillM = 0;
     var r = await tpickKvUpdate(clientDataKey(c.clientId, c.kind, m), function(cur){
       cur.imports = cur.imports || []; cur.rows = cur.rows || [];
+      if(repId){
+        var n0r = cur.rows.length;
+        cur.rows = cur.rows.filter(function(x){ return x.imp!==repId; });
+        repOldM = n0r - cur.rows.length;
+        if(cur.setEdits) Object.keys(cur.setEdits).forEach(function(k){ if(k.indexOf(repId+'|')===0) delete cur.setEdits[k]; });
+        // ほかの取込と同じ行は、これまでどおり入れない
+        var strongR = {}, weakR = {};
+        cur.rows.forEach(function(x){ var k = clientRowKeys(c.kind, x); if(k.strong) strongR[k.strong] = 1; else weakR[k.weak] = (weakR[k.weak] || 0) + 1; });
+        var freshR = list.filter(function(x){
+          var k = clientRowKeys(c.kind, x);
+          if(k.strong){ if(strongR[k.strong]) return false; strongR[k.strong] = 1; return true; }
+          if(weakR[k.weak]>0){ weakR[k.weak]--; return false; }
+          return true;
+        });
+        addN = freshR.length; dupN = list.length - freshR.length;
+        var oldRec = cur.imports.filter(function(x){ return x.id===repId; })[0];
+        if(!oldRec && !repOldM && !freshR.length) return false;
+        cur.imports = cur.imports.filter(function(x){ return x.id!==repId; });
+        if(freshR.length) cur.imports.push({ id: repId, at: now, file: file.name, count: freshR.length, dup: dupN, by: who, replacedAt: now, replacedFile: (oldRec && oldRec.file) || repOldFile, firstAt: (oldRec && (oldRec.firstAt || oldRec.at)) || now });
+        cur.rows = cur.rows.concat(freshR);
+        return cur;
+      }
       if(c.kind==='inb' || c.kind==='ship'){ // 入荷・出荷は毎回上書き(2026-10-24): 同じ伝票の同じ行は新しい内容に。入荷は画面で入れた区分・ケース(個口)数は残す
         var kd = c.kind, at = {}, atWeak = {}; addN = 0; updN = 0;
         if(kd==='inb'){ var n0 = cur.rows.length; cur.rows = cur.rows.filter(function(x){ return x.supplier && x.supplier!=='0'; }); remN += n0 - cur.rows.length; } // 仕入先が空の行は入れない(前に入った分も消す)
@@ -10304,8 +10342,8 @@ async function clientDoImport(c, mapped){
       cur.rows = cur.rows.concat(fresh);
       return cur;
     });
-    if(!r.ok && (addN || updN || fillM)) okAll = false;
-    added += addN; dup += dupN; upd += updN; fill += fillM;
+    if(!r.ok && (addN || updN || fillM || repOldM)) okAll = false;
+    added += addN; dup += dupN; upd += updN; fill += fillM; if(r.ok) repOld += repOldM;
   }
   var setChkMsg = '';
   if(c.kind==='set' && added){ // 部品の数の確かめ(2026-11-30)
@@ -10321,8 +10359,13 @@ async function clientDoImport(c, mapped){
   if(c.kind==='ship' && !c.cols.center) c.cols.center = ''; // 納品センターの列は無し、と覚える(次から確かめる画面を出さない)
   await tpickKvUpdate(clientMapKey(c.clientId, c.kind), function(cur){ var o = { headerRow: c.headerRow||1, cols: c.cols, at: now }; if(c.kind==='inb') o.inbMode = c.inbMode || 'case'; return o; });
   var cname = ((state.clientDefs.clients||[]).filter(function(x){ return x.id===c.clientId; })[0] || {}).name || '';
-  if(added || upd || fill) await appendAuditLog({ action:'荷主データを取込', target: cname+' / '+CLIENT_KINDS[c.kind].label, before:null, after: file.name+'・'+added+'行'+(upd ? '・上書き '+upd+'行' : '')+(fill ? '・出荷先センターを入れた '+fill+'行' : '')+'('+months.join('・')+')'+(dup ? '・取り込み済み '+dup+'行' : '') });
+  if(repId) await appendAuditLog({ action:'セット指示書を置き換え', target: cname+' / '+CLIENT_KINDS[c.kind].label, before: repOldFile+'・'+repOld+'行', after: file.name+'・'+added+'行'+(dup ? '(ほかの取込と同じ '+dup+'行は入れない)' : '') });
+  else if(added || upd || fill) await appendAuditLog({ action:'荷主データを取込', target: cname+' / '+CLIENT_KINDS[c.kind].label, before:null, after: file.name+'・'+added+'行'+(upd ? '・上書き '+upd+'行' : '')+(fill ? '・出荷先センターを入れた '+fill+'行' : '')+'('+months.join('・')+')'+(dup ? '・取り込み済み '+dup+'行' : '') });
   c.msg = !okAll ? '⚠️ 一部の月を保存できませんでした' : (c.kind==='inb' || c.kind==='ship') ? '「'+file.name+'」を取り込みました: 新しい行 '+added+'行・上書き '+upd+'行('+months.join('・')+')'+(mapped.skipped ? '。仕入先などが空の '+mapped.skipped+'行は入れていません' : '')+(remN ? '。前に入っていた仕入先が空の '+remN+'行を消しました' : '')+(dupFix ? '。だぶっていた古い行 '+dupFix+'行をまとめました' : '') : added ? '「'+file.name+'」から '+added+'行を取り込みました('+months.join('・')+')'+(dup ? '。前に取り込んだ '+dup+'行は入れていません' : '')+(fill ? '。前に取り込んだ '+fill+'行に出荷先センターを入れました' : '') : fill ? '「'+file.name+'」は取り込み済みでした。前に取り込んだ '+fill+'行に出荷先センターを入れました' : '「'+file.name+'」は全部取り込み済みでした('+dup+'行)。何も足していません';
+  if(repId){
+    c.msg = !okAll ? '⚠️ 一部の月を保存できませんでした(置き換えの途中です。もう一度同じファイルで置き換えてください)' : '「'+repOldFile+'」を「'+file.name+'」で置き換えました: 前の '+repOld+'行 → '+added+'行'+(dup ? '(ほかの取込と同じ '+dup+'行は入れていません)' : '')+'。伝票ごとの完了日は残しています';
+    c.setReplace = null; c.setReplaceFile = null; c.setReplaceClient = null;
+  }
   c.msg += setChkMsg;
   showToast(c.msg);
   c.file = null; c.data = null; if(state.cdCache) Object.keys(state.cdCache).forEach(function(k){ if(k.indexOf('client-data:')===0) delete state.cdCache[k]; });
@@ -10426,6 +10469,8 @@ function bindClientData(){
   document.querySelectorAll('[data-cd-col]').forEach(function(el){ el.addEventListener('change', function(){ c.cols = c.cols || {}; c.cols[el.getAttribute('data-cd-col')] = el.value; render(); }); });
   var fc = document.getElementById('cdFileCancel');
   if(fc) fc.addEventListener('click', function(){ c.file = null; c.cols = null; render(); });
+  var src = document.getElementById('cdSetReplaceCancel');
+  if(src) src.addEventListener('click', function(){ c.setReplace = null; c.setReplaceFile = null; c.setReplaceClient = null; render(); });
   var imb = document.getElementById('cdImport');
   if(imb) imb.addEventListener('click', async function(){
     var mapped = clientMapRows(c.file.rows, c.headerRow||1, c.cols||{}, c.kind);
@@ -11396,6 +11441,7 @@ function renderClientSetSheet(cl){
         '<button type="button" class="add-btn" id="chSetPrint">🖨 指示書を印刷・PDF</button>'+
         '<button type="button" class="add-btn" id="chJanPrint">🏷️ JANラベル '+formatNum(T.fin.reduce(function(a, F){ return a + (clientJan(F.code) ? F.qty : 0); }, 0))+'枚を印刷・PDF</button>'+
         (T.hasCenter ? '<button type="button" class="add-btn" id="chSetDestPrint">📦 出荷先センターの札</button>' : '')+
+        (cur ? '<button type="button" class="ll-btn" data-setimp-replace="'+esc(cur.id)+'" title="指示書の中身が間違っていたとき、直したファイルでこの指示書を入れ替えます(完了日は残します)">🔁 直したファイルで置き換える</button>' : '')+
         '<button type="button" class="ll-btn" id="chSetBomCsv" title="ロジザードZEROの「セット構成マスタ」の取込用(セット構成区分 03 = セットで扱う)">📤 ロジザードのセット構成マスタCSV</button>'+
         '<span class="ch-note">作るもの <b>'+T.fin.length+'品番・'+formatNum(totalSets)+'個</b> ・ 使うもの '+T.parts.length+'品番</span>'+
       '</div>'+
@@ -11989,6 +12035,14 @@ function bindClientHub(){
   var simp = document.getElementById('chSetImp'); if(simp) simp.addEventListener('change', function(){ c.setImp = simp.value; render(); });
   var sid = document.getElementById('chSetImpDate'); if(sid) sid.addEventListener('change', function(){ c.setBulkDate = sid.value; });
   document.querySelectorAll('[data-setimp-sel]').forEach(function(el){ el.addEventListener('click', function(){ c.setImp = el.getAttribute('data-setimp-sel'); render(); }); });
+  // 直したファイルで置き換える(2026-12-04): 上の取込の枠に「置き換え」と出し、次に取り込むファイルで入れ替える
+  document.querySelectorAll('[data-setimp-replace]').forEach(function(el){ el.addEventListener('click', function(){
+    var id = el.getAttribute('data-setimp-replace'), x = clientSetPerImp(cl).filter(function(i){ return i.id===id; })[0]; if(!x) return;
+    c.setReplace = id; c.setReplaceFile = x.file; c.setReplaceClient = cl.id; c.clientId = cl.id; c.kind = 'set'; c.file = null;
+    render();
+    setTimeout(function(){ var z = document.querySelector('[data-cd-drop]'); if(z && z.scrollIntoView) z.scrollIntoView({ behavior:'smooth', block:'center' }); }, 50);
+    showToast('上の取込の枠で、直したファイルを選んでください(「'+x.file+'」を置き換えます)');
+  }); });
   // セット指示書(取り込んだファイル)を削除する(2026-11-18)。行・完了日・直した作る数もまとめて消す
   document.querySelectorAll('[data-setimp-del]').forEach(function(el){ el.addEventListener('click', async function(ev){
     ev.stopPropagation();

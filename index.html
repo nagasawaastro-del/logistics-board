@@ -11779,6 +11779,8 @@ function b2SlipBuild(list, st, date, noHead){
     Object.keys(m).forEach(function(k){ var j = idx(k); if(j<0) return; if(/^お届け先|^敬称$|^配達時間帯$|メール|^入力機種$/.test(k) || m[k]) row[j] = m[k]; });
     if(idx('出荷予定日')>=0) row[idx('出荷予定日')] = date;
     if(idx('お届け予定(指定)日')>=0) row[idx('お届け予定(指定)日')] = ''; // お届け日は指定しない(最短)
+    // 配達時間帯は指定なし(空欄)で出す(2026-12-10)。アドレス帳の「0」・見本の「0000」は B2 の取込では時間帯の記号にならないので空にする
+    if(idx('配達時間帯')>=0 && /^\s*0*\s*$/.test(String(row[idx('配達時間帯')]||''))) row[idx('配達時間帯')] = '';
     if(idx('発行枚数')>=0) row[idx('発行枚数')] = String(Math.max(1, Math.min(99, Number(x.n) || 1)));
     out.push(row);
   });

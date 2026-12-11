@@ -14520,7 +14520,6 @@ var BILLING_MOVE_DEST = { 21:'RSL', 13:'CX尾道', 8:'CX桶川', 5:'桶川', 9:'
 function billingIsBareCode(code){ return /^\d{3}$/.test(String(code||'').trim()); }
 // 97・98・99 で始まる品番(商品サンプル・ユニリンク依頼、992・993 の段ボール・ガムテープなどの資材、送料・経費)は保管料に入れない(2026-10-31)
 function billingIsMaterial(code){ return /^9[789]/.test(String(code||'').trim()); }
-var BILLING_NO_INBOUND = ['993-31','993-32']; // 不織布の部材: 保管料に加えて入庫料にも入れない(2026-10-31)
 function billingIsCoop(name){ return /コープ|生協|パルシステム/.test(String(name||'')); }
 /* 請求の金額は1行ずつ円未満を四捨五入して整数にする(合計は整数の金額の合計)。小数の誤差(例: 2.675×…)で丸めが狂わないよう、先に小数第6位でそろえる */
 function billingYen(v){ var n = Number(v); if(!isFinite(n)) return 0; return Math.round(Math.round(n*1e6)/1e6); }
@@ -14613,7 +14612,7 @@ function computeBilling(files, pm){
     var st = stockCases[code] || [0,0,0], b = buy[code]||0, mi = moveIn[code]||0;
     var total = st[0]+st[1]+st[2]+b+mi;
     if(!total) return;
-    if(billingIsMaterial(code) && (!(b+mi) || BILLING_NO_INBOUND.indexOf(code)!==-1)) return; // 資材は保管料に入れない(入庫料だけ下で見る)
+    if(billingIsMaterial(code)) return; // 資材(97・98・99)は保管料にも入庫料にも入れない(2026-12-11。11月の請求で入庫料から資材の行を外して 163,012円に合わせた)
     var s = sai(code, names[code]);
     var calc = total*s;
     if(calc && !billingIsMaterial(code)) storage.push([code, names[code]||'', BILLING_STORAGE_METHOD, st[0], st[1], st[2], b, mi, s, calc, BILLING_RATES.storage, billingYen(calc*BILLING_RATES.storage)]);

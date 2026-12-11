@@ -21413,6 +21413,7 @@ function renderCoopLabel(){
   var K = state.coopLabel || (state.coopLabel = { master: null, mMsg: '', day: { file: null, rows: null, over: {}, msg: '', dest: '', defDest: '', kai: '' } });
   var org = coopOrg();
   var orgTabs = '<div class="sub-switch" style="margin:0 0 12px;">'+COOP_ORGS.map(function(o){ return '<button type="button" class="sub-switch-btn'+(org.k===o.k ? ' active' : '')+'" data-coop-org="'+o.k+'">'+esc(o.name)+'</button>'; }).join('')+'</div>';
+  if(org.k==='nisseikyo') return orgTabs+renderNsLabel();
   if(org.k!=='kinki') return orgTabs+'<div class="empty-note">'+esc(org.name)+'のラベルは、まだ作っていません(生協ごとに形が違うので、見本をもらってから作ります)。</div>';
   coopMasterLoad();
   var drop = function(id, attr, title, btn, hint){ return '<div class="ll-form-group shukei-drop" '+attr+'="1" style="margin:0 0 10px;"><div class="ll-form-group-title">'+title+'</div><label class="add-btn" style="display:inline-block;cursor:pointer;">📄 '+btn+'<input type="file" id="'+id+'" accept=".xlsx,.xlsm,.xls,.csv,.txt" style="display:none;"></label><span class="shukei-drop-hint">'+hint+'</span>'; };
@@ -21517,8 +21518,140 @@ function coopPrint(byDest){
   coopDayLines(K).lines.forEach(function(l){ if(D.dest && D.dest!==l.dest) return; for(var k=0; k<l.n; k++) labels.push({ dest: l.dest, m: l.m, n: l.n, qty: l.boxes[k] }); }); // n = その商品(その納品先)が何個口に分かれるか
   coopPrintLabels(labels, 'カートンマーク_'+(D.dest ? D.dest+'_' : '')+(D.file||''), byDest);
 }
+/* 日生協のラベル(2026-12-11。見本「こうべ.pdf」の形): A4 横の 4面。上にバーコード(JAN)と商品名、下に 商品名(品番)・入数・発送元、右下に(日生協)。
+   納品先・企画回・注文番号は無いので、きんきのような「型」は作らない。JAN・商品名・入数は商品台帳(kv「cx-inbound-master」= kintone の商品台帳から毎朝作る。
+   入荷の予定を作るページと同じ state.cxInMaster)から品番で取る。台帳は約330KB なので、CSV を取り込むか手で足したときに1回だけ読む。
+   出荷の CSV(作業量CSV と同じ)は「取引先名」が日生協の行だけを使う。枚数 = 数 ÷ 入数(切り上げ)。ラベルの入数は、その箱に入れる数(例: 90・入数40 → 40・40・10) */
+var NS_SENDER = ['株式会社アストロ', '大阪市淀川区宮原4丁目1番9号', '電話　06-6398-7108'], NS_FOOT = '(日生協)';
+function nsState(){ return state.nsLabel || (state.nsLabel = { file: null, rows: null, over: {}, msg: '', qtyCol: '' }); }
+function nsMasterLoad(){
+  if(state.cxInMaster || state.cxInMasterLoading) return;
+  state.cxInMasterLoading = true;
+  loadKeyJson(CX_IN_MASTER_KEY, function(){ return { items: {} }; }).then(function(v){ state.cxInMaster = v; state.cxInMasterLoading = false; render(); }).catch(function(){ state.cxInMasterLoading = false; render(); });
+}
+/* 品番(または JAN)→ 台帳の { code, name, pack, jan }。品番が 602-39S のように後ろに記号があって台帳に無ければ、記号を外した品番で探す */
+function nsLookup(o){
+  var M = state.cxInMaster, it = (M && M.items) || {};
+  var hit = function(k){ var v = it[k]; return v ? { code: k, name: coopTxt(v[0]), pack: coopNum(v[1]), jan: coopNorm(v[2]||'').replace(/\D/g,'') } : null; };
+  var c = coopNorm(o.code), h = c ? (hit(c) || hit(c.replace(/[^0-9-]+$/,''))) : null;
+  if(!h && o.jan){
+    var J = state.nsJanIdx; // JAN → 品番(台帳が読み直されたら作り直す。台帳そのものには付けない)
+    if(!J || J.of!==M){ J = state.nsJanIdx = { of: M, map: {} }; Object.keys(it).forEach(function(k){ var j = coopNorm(it[k][2]||'').replace(/\D/g,''); if(j && !J.map[j]) J.map[j] = k; }); }
+    if(J.map[o.jan]) h = hit(J.map[o.jan]);
+  }
+  if(h && c) h.code = c; // ラベルの品番は出荷の品番のとおり(602-39S なら S も)
+  return h;
+}
+function nsLines(){
+  var N = nsState(), org = COOP_ORGS.filter(function(o){ return o.k==='nisseikyo'; })[0], map = {}, lines = [], miss = [], other = 0, custs = {};
+  (N.rows || []).forEach(function(o){
+    if(o.cust && !org.m.test(coopNorm(o.cust))){ other++; custs[o.cust] = 1; return; } // ほかの取引先の行は使わない
+    var h = nsLookup(o);
+    if(!h || !h.jan){ miss.push({ o: o, h: h }); return; }
+    if(!map[h.code]){ map[h.code] = { key: h.code, m: h, qty: 0 }; lines.push(map[h.code]); }
+    map[h.code].qty += o.qty;
+  });
+  lines.forEach(function(l){ l.auto = l.qty>0 ? (l.m.pack>0 ? Math.ceil(l.qty / l.m.pack) : 1) : 0; var ov = N.over[l.key]; l.n = (ov!==undefined && ov!==null && ov!=='') ? Math.max(0, Math.floor(Number(ov)||0)) : l.auto; l.boxes = coopBoxes(l.qty, l.m.pack, l.n, l.n!==l.auto); });
+  lines.sort(function(a, b){ return a.key<b.key ? -1 : a.key>b.key ? 1 : 0; });
+  return { lines: lines, miss: miss, other: other, custs: Object.keys(custs) };
+}
+function renderNsLabel(){
+  var N = nsState(), inp = 'border:1px solid var(--paper-line);border-radius:8px;padding:8px 9px;font-size:14px;';
+  var html = '<div class="pool-hint" style="margin:0 0 10px;">日生協のラベル(A4 横の 4面)。<b>作業量CSV と同じ出荷の CSV(ロジザード)を取り込むと、「取引先名」が日生協の行だけ</b>を品番の順に印刷します。JAN・商品名・入数は商品台帳(kintone)から取ります。枚数 = 数 ÷ 入数(切り上げ)。ラベルの「入数」は、その箱に入れる数です(例: 90個・入数40 → 40・40・10)。CSV が無いときは、下の欄で品番と数を入れて足せます。CSV は保存しません。</div>'+
+    '<div class="ll-form-group shukei-drop" data-ns-drop="1" style="margin:0 0 10px;"><div class="ll-form-group-title">出荷の取り込み</div><label class="add-btn" style="display:inline-block;cursor:pointer;">📄 ファイルを選んで取り込む<input type="file" id="nsDayFile" accept=".xlsx,.xlsm,.xls,.csv,.txt" style="display:none;"></label><span class="shukei-drop-hint">またはファイルをこの枠にドラッグ&ドロップ(作業量CSV と同じ出荷の CSV・Excel)</span>'+
+    (N.msg ? '<div class="vc-import-status" style="margin-top:6px;">'+esc(N.msg)+'</div>' : '')+'</div>'+
+    '<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:0 0 12px;">'+
+      '<label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:var(--slate-500);">品番(手で足す)</span><input type="text" id="nsAddCode" placeholder="605-64" style="'+inp+'width:120px;"></label>'+
+      '<label style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:var(--slate-500);">数(個)</span><input type="number" min="1" id="nsAddQty" placeholder="40" style="'+inp+'width:90px;"></label>'+
+      '<button type="button" class="vc-manage-toggle-btn" id="nsAdd">足す</button>'+
+    '</div>';
+  if(!N.rows) return html;
+  nsMasterLoad();
+  if(!state.cxInMaster) return html+'<div class="empty-note">商品台帳を読み込み中…</div>';
+  var L = nsLines(), all = 0;
+  L.lines.forEach(function(l){ all += l.n; });
+  html += '<div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin:0 0 10px;">'+
+      '<div style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:11px;color:var(--slate-500);">ファイル</span><div style="padding:8px 0;font-size:14px;font-weight:700;">'+esc(N.file||'')+(N.qtyCol ? '(数の列: '+esc(N.qtyCol)+')' : '')+'</div></div>'+
+      '<button type="button" class="add-btn" id="nsPrint"'+(all ? '' : ' disabled')+'>🖨 印刷('+formatNum(all)+'枚・'+formatNum(Math.ceil(all / 4))+'ページ)</button>'+
+      '<button type="button" class="vc-manage-toggle-btn" id="nsClear">取り込みをやめる</button>'+
+    '</div>'+
+    (L.other ? '<div class="pool-hint" style="margin:0 0 6px;">取引先が日生協でない行 '+L.other+' は使いません'+(!L.lines.length && !L.miss.length ? '(このファイルの取引先: '+esc(L.custs.slice(0, 12).join('・'))+(L.custs.length>12 ? ' …' : '')+')' : '')+'。</div>' : '')+
+    (L.miss.length ? '<div class="pool-hint" style="margin:0 0 8px;color:#B42318;"><b>商品台帳に無い・JAN が無い行が '+L.miss.length+' あります(印刷しません)</b>: '+L.miss.slice(0, 10).map(function(x){ return esc((x.o.code || ('JAN '+x.o.jan))+' ×'+x.o.qty+(x.h ? '(JAN なし)' : '')); }).join('、')+(L.miss.length>10 ? ' …' : '')+'。kintone の商品台帳を確かめてください。</div>' : '')+
+    (!L.lines.length && !L.miss.length && L.other ? '<div class="empty-note">このファイルには、日生協の行がありません。</div>' : '')+
+    '<div class="pool-hint" style="margin:0 0 6px;">「枚数」は空なら自動(数 ÷ 入数の切り上げ)。数を入れると、その枚数で印刷します。</div>'+
+    '<div style="overflow-x:auto;"><table class="report-table"><thead><tr><th>品番</th><th>JANコード</th><th>商品名</th><th class="num">入数</th><th class="num">数</th><th class="num">枚数</th><th>1箱ずつの数(ラベルの入数)</th></tr></thead><tbody>'+
+    L.lines.map(function(l){
+      var ov = N.over[l.key], on = ov!==undefined && ov!=='';
+      return '<tr><td class="sk-code">'+esc(l.key)+'</td><td class="sk-code">'+esc(l.m.jan)+'</td><td>'+esc(l.m.name)+'</td><td class="num">'+(l.m.pack ? formatNum(l.m.pack) : '<span class="sk-minor" style="color:#B54708;">不明</span>')+'</td><td class="num"><b>'+formatNum(l.qty)+'</b></td>'+
+        '<td class="num"><input type="number" min="0" data-ns-over="'+esc(l.key)+'" value="'+(on ? esc(String(ov)) : '')+'" placeholder="'+l.auto+'" style="width:60px;text-align:right;border:1px solid var(--paper-line);border-radius:6px;padding:3px 5px;'+(on ? 'background:#FFFAEB;font-weight:700;' : '')+'"></td><td>'+esc(l.boxes.join('・'))+'</td></tr>';
+    }).join('')+
+    '<tr class="sk-total"><td colspan="5">合計</td><td class="num">'+formatNum(all)+'</td><td></td></tr></tbody></table></div>';
+  return html;
+}
+/* labels = [{ m: { code, name, jan }, qty }] を A4 横 4面で印刷(見本の位置: 左上 8mm・6mm、横 134mm、縦 90mm) */
+function nsPrintLabels(labels, title){
+  if(!labels.length){ appAlert('印刷するラベルがありません'); return; }
+  var pages = [];
+  labels.forEach(function(l, i){ if(i % 4===0) pages.push([]); pages[pages.length-1].push(l); });
+  var X = [8, 154], Y = [6, 108];
+  var cell = function(l){
+    var r = l.m, bc = coopBarcodeSvg(r.jan, 34, 17);
+    return '<table>'+
+      '<tr style="height:42mm;"><th></th><td class="top">'+(bc ? '<div class="bc">'+bc+'</div>' : '')+'<div class="tn">'+esc(r.name)+'</div></td></tr>'+
+      '<tr style="height:18mm;"><th>商品名</th><td class="name">('+esc(r.code)+')<br>'+esc(r.name)+'</td></tr>'+
+      '<tr style="height:9mm;"><th>入数</th><td class="qty">'+esc(String(l.qty!==undefined ? l.qty : (r.pack || '')))+'</td></tr>'+
+      '<tr style="height:21mm;"><th>発送元</th><td class="from"><b>'+esc(NS_SENDER[0])+'</b><br>'+esc(NS_SENDER[1])+'<br>'+esc(NS_SENDER[2])+'</td></tr>'+
+    '</table><div class="ft">'+esc(NS_FOOT)+'</div>';
+  };
+  var html = pages.map(function(pg){ return '<div class="pg">'+pg.map(function(l, i){ return '<div class="ns" style="left:'+X[i % 2]+'mm;top:'+Y[Math.floor(i / 2)]+'mm;">'+cell(l)+'</div>'; }).join('')+'</div>'; }).join('');
+  var css = '@page{size:A4 landscape;margin:0;} html,body{margin:0;padding:0;} .pg{position:relative;width:297mm;height:210mm;overflow:hidden;page-break-after:always;} .pg:last-child{page-break-after:auto;}'+
+    '.ns{position:absolute;width:134mm;height:96mm;font-family:"Meiryo","Yu Gothic",sans-serif;color:#000;}'+
+    '.ns table{position:absolute;left:0;top:0;width:134mm;border-collapse:collapse;table-layout:fixed;}'+
+    '.ns th,.ns td{border:0.3mm solid #000;padding:0 2.5mm;line-height:1.3;overflow:hidden;}'+
+    '.ns th{width:16mm;font-size:3.8mm;font-weight:700;text-align:center;}'+
+    '.ns td.top{text-align:center;vertical-align:top;padding-top:2mm;} .ns .bc svg{display:inline-block;} .ns .tn{font-size:3mm;margin-top:2.5mm;}'+
+    '.ns td.name{text-align:left;font-size:3.9mm;} .ns td.qty{text-align:center;font-size:4.6mm;} .ns td.from{text-align:center;font-size:3.9mm;} .ns td.from b{font-size:4.8mm;}'+
+    '.ns .ft{position:absolute;left:0;top:91.5mm;width:134mm;text-align:right;font-size:2.6mm;}';
+  printHtmlDoc(title, html, css);
+}
+function bindNsLabel(){
+  var N = nsState();
+  var readDay = async function(file){
+    if(!file) return;
+    try{
+      var rows = await coopReadTable(file, function(r){ return !coopParseOrders(r).error; });
+      var r = rows ? coopParseOrders(rows) : null;
+      if(!rows){ var raw = /\.(xlsx|xlsm|xls)$/i.test(file.name) ? null : await clientReadFile(file); r = raw ? coopParseOrders(raw) : { error: '「商品ID」か「JAN」と、数の列のあるシートが見つかりません' }; }
+      if(r.error){ N.msg = '⚠️ '+r.error; render(); return; }
+      N.file = file.name; N.rows = r.rows; N.qtyCol = r.qtyCol; N.over = {}; N.msg = '';
+    }catch(e){ N.msg = '⚠️ 読めませんでした: '+((e && e.message) || ''); }
+    render();
+  };
+  var df = document.getElementById('nsDayFile'); if(df) df.addEventListener('change', function(){ readDay(df.files && df.files[0]); });
+  document.querySelectorAll('[data-ns-drop]').forEach(function(zone){
+    ['dragenter','dragover'].forEach(function(ev){ zone.addEventListener(ev, function(e){ e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; zone.classList.add('is-dragover'); }); });
+    zone.addEventListener('dragleave', function(e){ if(!zone.contains(e.relatedTarget)) zone.classList.remove('is-dragover'); });
+    zone.addEventListener('drop', function(e){ e.preventDefault(); zone.classList.remove('is-dragover'); var f = e.dataTransfer && e.dataTransfer.files; if(f && f.length) readDay(f[0]); });
+  });
+  var add = document.getElementById('nsAdd');
+  if(add) add.addEventListener('click', function(){
+    var c = coopNorm(document.getElementById('nsAddCode').value), q = coopNum(document.getElementById('nsAddQty').value);
+    if(!c || !(q>0)){ appAlert('品番と数を入れてください'); return; }
+    if(!N.rows){ N.rows = []; N.file = '手で足した分'; N.qtyCol = ''; N.over = {}; }
+    N.rows.push({ no: '', jan: /^\d{13}$/.test(c) ? c : '', code: /^\d{13}$/.test(c) ? '' : c, cust: '', qty: q, dest: '' });
+    render();
+  });
+  document.querySelectorAll('[data-ns-over]').forEach(function(el){ el.addEventListener('change', function(){ N.over[el.getAttribute('data-ns-over')] = el.value; render(); }); });
+  var cl = document.getElementById('nsClear'); if(cl) cl.addEventListener('click', function(){ N.rows = null; N.file = null; N.over = {}; N.msg = ''; render(); });
+  var pr = document.getElementById('nsPrint'); if(pr) pr.addEventListener('click', function(){
+    var labels = [];
+    nsLines().lines.forEach(function(l){ for(var k=0; k<l.n; k++) labels.push({ m: l.m, qty: l.boxes[k] }); });
+    nsPrintLabels(labels, '日生協ラベル_'+(N.file||''));
+  });
+}
 function bindCoopLabel(){
   document.querySelectorAll('[data-coop-org]').forEach(function(el){ el.addEventListener('click', function(){ try{ localStorage.setItem('coop-org', el.getAttribute('data-coop-org')); }catch(e){} render(); }); });
+  if(coopOrg().k==='nisseikyo'){ bindNsLabel(); return; }
   var K = state.coopLabel; if(!K) return;
   var D = K.day;
   var onDrop = function(attr, fn){

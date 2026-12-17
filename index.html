@@ -10612,9 +10612,12 @@ function clientDaysInMonth(month){ var y = Number(month.slice(0,4)), m = Number(
 function clientQ(v){ return typeof v==='number' ? v : (clientNum(v)||0); }
 /* セット指示書の完了日と数量の変更(2026-10-31): 完了日は取り込んだ伝票(指示番号・PO)ごとに doc.setDone「取込ID|伝票」= 完了日。
    作る数は取込ごと・完成品ごとに doc.setEdits「取込ID|セット品番」= { qty: 作る数 }。
-   行に当てて返す(r.done・直した setQty と部品の数・r.setOrig = 元のセット数)。数量は指示(PO)の順に割り振り、増えた分は最後の指示に足す */
+   行に当てて返す(r.done・直した setQty と部品の数・r.setOrig = 元のセット数)。数量は指示(PO)の順に割り振り、増えた分は最後の指示に足す。
+   2026-12-17: 作業記録からアイテム(セット品番)ごとに完了にできる。doc.setItemDone「取込ID|セット品番」= 完了日。行の完了日 = 伝票の完了日 → アイテムの完了日の順。
+   伝票の完了日が「-」なら、荷主ページで未完了に戻した伝票(アイテムの完了日があっても未完了) */
+function clientSetRowDone(dones, items, r){ var v = dones[(r.imp||'')+'|'+(r.no||'')]; if(v==='-') return ''; return v || items[(r.imp||'')+'|'+r.setCode] || ''; }
 function clientSetApply(doc){
-  var rows = (doc && doc.rows) || [], edits = (doc && doc.setEdits) || {}, dones = (doc && doc.setDone) || {}, groups = {}, perFix = (doc && doc.setPerFix) || {};
+  var rows = (doc && doc.rows) || [], edits = (doc && doc.setEdits) || {}, dones = (doc && doc.setDone) || {}, itemDones = (doc && doc.setItemDone) || {}, groups = {}, perFix = (doc && doc.setPerFix) || {};
   // 割り振りは指示の1行(部品の行のまとまり)ごと。同じ伝票に同じセットが2行あっても、それぞれに割り振る(2026-11-19。前は伝票ごとで、直すと倍になった)
   var LS = clientSetLineStarts(rows), lid = [], cur = -1;
   rows.forEach(function(r, i){ if(LS[i]) cur = i; lid[i] = 'L'+cur; });
@@ -10633,7 +10636,7 @@ function clientSetApply(doc){
     var r = r0, fx = perFix[(r0.imp||'')+'|'+r0.setCode], fp = fx && r0.partCode ? fx[r0.partCode] : undefined;
     if(typeof fp==='number'){ r = Object.assign({}, r0, { partPer: fp, partQty: fp * clientQ(r0.setQty), perOrig: clientSetPerOf(r0) }); }
     var gk = (r.imp||'')+'|'+r.setCode, k = lid[i], oq = groups[gk].q[k], nq = groups[gk].to[k];
-    var x = Object.assign({}, r, { setOrig: oq, done: dones[(r.imp||'')+'|'+(r.no||'')] || '' });
+    var x = Object.assign({}, r, { setOrig: oq, done: clientSetRowDone(dones, itemDones, r) });
     if(nq!==oq){
       x.setQty = nq;
       if(typeof r.partPer==='number') x.partQty = nq * r.partPer;
@@ -11420,6 +11423,8 @@ function clientSetSel(cl){
   if(mode) impRows[mode].forEach(function(r, ri){
     if(!r.setCode || !shown(r)) return;
     var no = r.no||'', sl = byNo[no] || (byNo[no] = { no: no, date: r.date||'', done: r.done||'', codes: 0, qty: 0, seen: {} }), k = r.date+'|'+r.setCode;
+    if(!r.done) sl.open = true; else if(!sl.open && r.done>sl.done) sl.done = r.done; // 伝票の完了は、中のアイテムが全部済んだとき(いちばん遅い日。2026-12-17)
+    if(sl.open) sl.done = '';
     if(!sl.seen[k]){ sl.seen[k] = 1; sl.codes++; }
     if(LSi[ri]) sl.qty += clientQ(r.setQty); // 同じセットが2行あっても足す(2026-11-17)
     if(slips.indexOf(sl)===-1) slips.push(sl);
@@ -12012,7 +12017,8 @@ function bindClientHub(){
     await appendAuditLog({ action:'荷主のセット指示書を変更', target: cl.name+' / '+target, before:null, after: label });
     render();
   };
-  var setDone = function(nos, d){ return function(cur, imp){ cur.setDone = cur.setDone || {}; nos.forEach(function(no){ if(d) cur.setDone[imp+'|'+no] = d; else delete cur.setDone[imp+'|'+no]; }); }; };
+  var setDone = function(nos, d){ return function(cur, imp){ cur.setDone = cur.setDone || {}; var it = cur.setItemDone || {}, hasItem = Object.keys(it).some(function(k){ return k.indexOf(imp+'|')===0; });
+    nos.forEach(function(no){ if(d) cur.setDone[imp+'|'+no] = d; else if(hasItem) cur.setDone[imp+'|'+no] = '-'; else delete cur.setDone[imp+'|'+no]; }); }; }; // 作業記録でアイテムを完了にした指示書は「-」で未完了にする(2026-12-17)
   document.querySelectorAll('[data-set-done]').forEach(function(el){ el.addEventListener('change', function(){ var no = el.getAttribute('data-set-done'); setEdit(setDone([no], el.value), '伝票 '+(no || '番号なし'), el.value ? '完了日 '+el.value : '完了日を消した').then(function(){ var S = clientSetSel(cl); if(S && el.value && (el.value<S.P.from || el.value>S.P.to)) showToast('完了日が '+el.value.slice(0,7)+' なので、その月の一覧へ移りました'); }); }); });
   document.querySelectorAll('[data-set-qty]').forEach(function(el){ el.addEventListener('change', function(){
     var v = el.value==='' ? null : Number(el.value), code = el.getAttribute('data-set-qty');
@@ -12089,7 +12095,7 @@ function bindClientHub(){
       var n0 = (cur.rows||[]).length;
       cur.imports = (cur.imports||[]).filter(function(i){ return i.id!==id; });
       cur.rows = (cur.rows||[]).filter(function(r){ return r.imp!==id; }); n = n0 - cur.rows.length;
-      ['setDone','setEdits'].forEach(function(f){ if(cur[f]) Object.keys(cur[f]).forEach(function(k){ if(k.indexOf(id+'|')===0) delete cur[f][k]; }); });
+      ['setDone','setEdits','setItemDone'].forEach(function(f){ if(cur[f]) Object.keys(cur[f]).forEach(function(k){ if(k.indexOf(id+'|')===0) delete cur[f][k]; }); });
       return cur;
     });
     if(!r.ok){ showToast('⚠️ 削除できませんでした'); return; }
@@ -12109,7 +12115,8 @@ function bindClientHub(){
     if(!await appConfirm('「'+(im.file||'')+'」の'+(on ? '未完了の '+nos.length+'伝票を、完了日 '+d.replace(/-/g,'/')+' にします' : '完了日の入った '+nos.length+'伝票を、未完了に戻します')+'。よろしいですか?')) return;
     el.disabled = true;
     var keepDf2 = c.setDoneFilter; c.setDoneFilter = '';
-    try{ await setEdit(setDone(nos, d), (im.file||'')+' '+nos.length+'伝票', on ? '完了日 '+d : '完了日を消した', p[0]); }
+    try{ await setEdit(on ? setDone(nos, d) : function(cur, imp){ // ファイルごと未完了に戻すときは、作業記録で入れたアイテムの完了日も消す(2026-12-17)
+      ['setDone','setItemDone'].forEach(function(f){ if(cur[f]) Object.keys(cur[f]).forEach(function(k){ if(k.indexOf(imp+'|')===0) delete cur[f][k]; }); }); }, (im.file||'')+' '+nos.length+'伝票', on ? '完了日 '+d : '完了日を消した', p[0]); }
     finally{ c.setDoneFilter = keepDf2; render(); }
     showToast(on ? nos.length+'伝票を完了にしました' : nos.length+'伝票を未完了に戻しました');
   }); });
@@ -23917,7 +23924,7 @@ function renderInput(){
         liveCountersHtml += renderVcCaseCountWidget(tid);
       }
       // 完了ボタンは使わない(次の作業を開始した時点で完了扱い)。数量入力を伴わない旧ボタンは表示しない
-      var completeBtnHtml = tpickTileButton(tid, isActive) + (isActive ? '<button type="button" class="log-stop-btn" data-complete-mytask="'+tid+'" style="margin-top:10px;">✅ この作業を完了にする</button>' : '');
+      var completeBtnHtml = tpickTileButton(tid, isActive) + (isActive && wsdTaskMatch(t) ? '<button type="button" class="ll-btn" data-client-set-done="1" style="margin-top:10px;font-size:15px;padding:10px 14px;">📦 セット指示書の完了</button>' : '') + (isActive ? '<button type="button" class="log-stop-btn" data-complete-mytask="'+tid+'" style="margin-top:10px;">✅ この作業を完了にする</button>' : '');
       var completionTimeHtml = '';
       if(isActive){
         var estCompletion3 = planEtaText(workerPlan, tid);
@@ -24053,6 +24060,7 @@ function bindInput(){
       completeMyTask(el.getAttribute('data-complete-mytask'));
     });
   });
+  document.querySelectorAll('[data-client-set-done]').forEach(function(el){ el.addEventListener('click', function(e){ e.stopPropagation(); openWorkerSetDone(); }); });
   document.querySelectorAll('[data-wv-change]').forEach(function(el){
     el.addEventListener('click', function(e){
       e.stopPropagation();
@@ -25089,6 +25097,110 @@ function bindTaskDoneConfirmModal(m){
   var yes = document.getElementById('taskDoneYesBtn'), no = document.getElementById('taskDoneNoBtn');
   if(yes) yes.addEventListener('click', function(){ answer(true); });
   if(no) no.addEventListener('click', function(){ answer(false); });
+}
+/* ---------- 作業記録から荷主のセット指示書を完了にする(2026-12-17) ----------
+   作業中の作業の名前に荷主のキーワード(請求の設定の「作業名のキーワード」。はじめは「モビイクス」。例: ＶＣ(モビイクス様))があれば「📦 セット指示書の完了」を出す。
+   押すと、その荷主のセット指示書(kv「client-data:荷主ID:set:月」の今月と前の月)を読み、未完了のアイテムがある指示書ファイルを出す。
+   ファイルを選び、アイテム(セット品番)に印を付けて「完了にする」で doc.setItemDone「取込ID|セット品番」= 今日 を入れる(1つずつでも、まとめてでも)。
+   伝票は、中のアイテムが全部済んだら完了になる(clientSetSel)。指示書は大きい(1か月で約0.5MB)ので、ボタンを押したときだけ読む */
+function wsdTaskMatch(t){ var kw = clientLaborKeyword(state.clientBillCfg); return !!(t && t.name && kw && String(t.name).normalize('NFKC').indexOf(kw.normalize('NFKC'))>=0); }
+function wsdPrevMonth(m){ var y = Number(m.slice(0,4)), mo = Number(m.slice(5,7)) - 1; if(mo<1){ mo = 12; y--; } return y+'-'+String(mo).padStart(2,'0'); }
+/* 読んだ指示書から、ファイルごとのアイテムの一覧を作る */
+function wsdBuild(m){
+  var files = [];
+  m.docs.forEach(function(D){
+    var rows = clientSetApply(D.v);
+    (D.v.imports || []).forEach(function(im){
+      var mine = rows.filter(function(r){ return r.imp===im.id && r.setCode; }); if(!mine.length) return;
+      var LS = clientSetLineStarts(rows.filter(function(r){ return r.imp===im.id; })), all = rows.filter(function(r){ return r.imp===im.id; }), by = {}, items = [];
+      all.forEach(function(r, i){
+        if(!r.setCode) return;
+        var x = by[r.setCode] || (by[r.setCode] = { code: r.setCode, name: r.setName || '', qty: 0, open: false, done: '' });
+        if(by[r.setCode] && items.indexOf(x)===-1) items.push(x);
+        if(LS[i]) x.qty += clientQ(r.setQty);
+        if(!r.done) x.open = true; else if(r.done>x.done) x.done = r.done;
+      });
+      items.forEach(function(x){ if(x.open) x.done = ''; });
+      items.sort(function(a, b){ return (a.done ? 1 : 0) - (b.done ? 1 : 0) || String(a.name).localeCompare(String(b.name), 'ja'); });
+      var open = items.filter(function(x){ return !x.done; }).length;
+      files.push({ id: im.id, file: im.file || '', at: im.at || '', month: D.month, items: items, open: open });
+    });
+  });
+  m.files = files.filter(function(f){ return f.open>0 || f.id===m.fileId; }).sort(function(a, b){ return a.at < b.at ? 1 : -1; });
+}
+async function openWorkerSetDone(){
+  state.modal = { kind: 'workerSetDone', loading: true, fileId: '', sel: {}, msg: '' };
+  state.suppressRender = true; render();
+  var m = state.modal;
+  try{
+    var defs = await loadKeyJson(CLIENT_DEFS_KEY, function(){ return { clients: [] }; });
+    var kw = clientLaborKeyword(state.clientBillCfg), list = (defs && defs.clients) || [];
+    var cl = list.filter(function(c){ return String(c.name||'').indexOf(kw)>=0; })[0] || list[0];
+    if(!cl) throw new Error('荷主がありません');
+    var mon = todayStr().slice(0,7), months = [mon, wsdPrevMonth(mon)], docs = [];
+    for(var i=0; i<months.length; i++){
+      var v = await loadKeyJson(clientDataKey(cl.id, 'set', months[i]), function(){ return { rows: [], imports: [] }; });
+      if(isUnverified(v)) throw new Error('セット指示書を読み込めませんでした(通信を確かめてください)');
+      docs.push({ month: months[i], v: v });
+    }
+    m.cl = { id: cl.id, name: cl.name || '' }; m.docs = docs; wsdBuild(m);
+  }catch(e){ m.err = (e && e.message) || '読み込めませんでした'; }
+  m.loading = false;
+  if(state.modal===m) render();
+}
+function renderWorkerSetDoneModal(m){
+  var head = '<div class="modal-task-name">📦 セット指示書の完了'+(m.cl ? '('+esc(m.cl.name.replace(/株式会社/g,''))+')' : '')+'</div>';
+  var close = '<button type="button" class="modal-cancel" id="wsdClose" style="width:100%;margin-top:10px;">閉じる</button>';
+  var wrap = function(inner){ return '<div class="modal-overlay" id="modalOverlay"><div class="modal-card" id="workerSetDone" style="max-width:640px;text-align:left;">'+head+inner+close+'</div></div>'; };
+  if(m.loading) return wrap('<div class="pool-hint" style="margin:14px 0;">セット指示書を読み込み中…</div>');
+  if(m.err) return wrap('<div class="vc-warning-box" style="margin:12px 0;">'+esc(m.err)+'</div>');
+  var f = m.fileId && m.files.filter(function(x){ return x.id===m.fileId; })[0];
+  if(!f){
+    return wrap('<div class="pool-hint" style="margin:6px 0 10px;">組み終わったアイテムのある指示書を選んでください(未完了のアイテムがある指示書だけ出ます)。</div>'+
+      (m.files.length ? '<div style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto;">'+m.files.map(function(x){
+        return '<button type="button" class="ll-btn" data-wsd-file="'+esc(x.id)+'" style="text-align:left;padding:12px 14px;font-size:15px;"><b>'+esc(x.file)+'</b><div class="sk-minor" style="margin-top:3px;">未完了 <b>'+x.open+'</b> / '+x.items.length+'アイテム ・ '+esc(fmtDateTime(x.at))+' 取込</div></button>';
+      }).join('')+'</div>' : '<div class="empty-note" style="margin:10px 0;">未完了のセット指示書はありません。</div>'));
+  }
+  var n = Object.keys(m.sel).filter(function(k){ return m.sel[k]; }).length, t = todayStr();
+  return wrap('<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 8px;"><button type="button" class="ll-btn" id="wsdBack">← 指示書を選び直す</button><b style="font-size:14px;">'+esc(f.file)+'</b></div>'+
+    (m.msg ? '<div class="vc-import-status" style="margin:0 0 8px;">'+esc(m.msg)+'</div>' : '')+
+    '<div class="pool-hint" style="margin:0 0 6px;">組み終わったアイテムに印を付けて「完了にする」を押してください(1つずつでも、まとめてでも)。'+(f.open ? ' <button type="button" class="ll-btn" id="wsdAll" style="padding:3px 10px;font-size:12.5px;">未完了を全部選ぶ</button>' : '')+'</div>'+
+    '<div style="display:flex;flex-direction:column;gap:6px;max-height:52vh;overflow:auto;" data-keep-scroll="wsdItems">'+f.items.map(function(x){
+      if(x.done) return '<div style="display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--paper-line);border-radius:10px;color:var(--slate-500);background:var(--paper-100);"><span style="font-size:18px;">✓</span><div style="flex:1;">'+esc(x.name || x.code)+'<div class="sk-minor">'+esc(x.code)+' ・ '+formatNum(x.qty)+'個</div></div><span class="sk-minor">'+esc(x.done.slice(5).replace('-','/'))+' 完了</span></div>';
+      return '<label style="display:flex;gap:10px;align-items:center;padding:10px;border:1px solid var(--paper-line);border-radius:10px;cursor:pointer;'+(m.sel[x.code] ? 'background:#EEF2FF;border-color:#6366F1;' : '')+'"><input type="checkbox" data-wsd-item="'+esc(x.code)+'"'+(m.sel[x.code] ? ' checked' : '')+' style="width:24px;height:24px;"><div style="flex:1;"><b>'+esc(x.name || x.code)+'</b><div class="sk-minor">'+esc(x.code)+'</div></div><b style="font-size:16px;white-space:nowrap;">'+formatNum(x.qty)+'個</b></label>';
+    }).join('')+'</div>'+
+    '<button type="button" class="modal-confirm" id="wsdSave" style="width:100%;margin-top:12px;"'+(n && !m.busy ? '' : ' disabled')+'>✅ 選んだ '+n+'アイテムを完了にする(今日 '+esc(t.slice(5).replace('-','/'))+')</button>');
+}
+function bindWorkerSetDoneModal(m){
+  var cl = document.getElementById('wsdClose'); if(cl) cl.addEventListener('click', function(){ state.modal = null; state.suppressRender = false; render(); });
+  document.querySelectorAll('[data-wsd-file]').forEach(function(el){ el.addEventListener('click', function(){ m.fileId = el.getAttribute('data-wsd-file'); m.sel = {}; m.msg = ''; render(); }); });
+  var bk = document.getElementById('wsdBack'); if(bk) bk.addEventListener('click', function(){ m.fileId = ''; m.sel = {}; m.msg = ''; wsdBuild(m); render(); });
+  var f = m.fileId && (m.files || []).filter(function(x){ return x.id===m.fileId; })[0];
+  document.querySelectorAll('[data-wsd-item]').forEach(function(el){ el.addEventListener('change', function(){ m.sel[el.getAttribute('data-wsd-item')] = el.checked; render(); }); });
+  var all = document.getElementById('wsdAll'); if(all && f) all.addEventListener('click', function(e){ e.preventDefault(); f.items.forEach(function(x){ if(!x.done) m.sel[x.code] = true; }); render(); });
+  var sv = document.getElementById('wsdSave');
+  if(sv && f) sv.addEventListener('click', async function(){
+    var codes = Object.keys(m.sel).filter(function(k){ return m.sel[k]; }); if(!codes.length || m.busy) return;
+    m.busy = true; sv.disabled = true;
+    var d = todayStr(), key = clientDataKey(m.cl.id, 'set', f.month), imp = f.id;
+    var r = await tpickKvUpdate(key, function(cur){
+      cur.setItemDone = cur.setItemDone || {};
+      codes.forEach(function(c){ cur.setItemDone[imp+'|'+c] = d; });
+      // 荷主ページで未完了に戻した伝票(「-」)のうち、このアイテムを含む伝票は戻した印を外す(アイテムの完了日で数える)
+      if(cur.setDone) (cur.rows || []).forEach(function(r){ if(r.imp===imp && codes.indexOf(r.setCode)>=0 && cur.setDone[imp+'|'+(r.no||'')]==='-') delete cur.setDone[imp+'|'+(r.no||'')]; });
+      return cur;
+    });
+    m.busy = false;
+    if(!r.ok){ m.msg = '⚠️ 保存できませんでした(通信を確かめて、もう一度押してください)'; render(); return; }
+    (state.cdCache || (state.cdCache = {}))[key] = { at: Date.now(), v: r.value };
+    m.docs.forEach(function(D){ if(D.month===f.month) D.v = r.value; });
+    wsdBuild(m); m.sel = {};
+    var f2 = m.files.filter(function(x){ return x.id===imp; })[0];
+    m.msg = '✅ '+codes.length+'アイテムを完了にしました'+(f2 && !f2.open ? '(この指示書は全部完了しました)' : '');
+    var sname = state.activeStaffId ? staffById(state.activeStaffId).name : '';
+    appendAuditLog({ action: 'セット指示書のアイテムを完了にした(作業記録)', target: m.cl.name+' / '+f.file, before: null, after: codes.length+'アイテム・完了日 '+d+(sname ? '('+sname+'さん)' : '') });
+    render();
+  });
 }
 /* ---------- 生産たたみの数量(生産管理へ) ----------
    作業記録で、名前に「たたみ」を含む作業を終えるときに、たたみ数(できた数・不良数)と生産計画を聞く。
@@ -26416,6 +26528,7 @@ function renderModal(){
   if(m.kind==='staffEdit') return renderStaffEditModal(m);
   if(m.kind==='taskDoneConfirm') return renderTaskDoneConfirmModal(m);
   if(m.kind==='foldQty') return renderFoldQtyModal(m);
+  if(m.kind==='workerSetDone') return renderWorkerSetDoneModal(m);
   if(m.kind==='qtyBreakdown') return renderQtyBreakdownModal(m);
   if(m.kind==='addLog') return renderAddLogModal(m);
   if(m.kind==='assignStaffPicker') return renderAssignStaffPickerModal(m);
@@ -27328,6 +27441,7 @@ function bindModal(){
   if(m.kind==='staffEdit'){ bindStaffEditModal(m); return; }
   if(m.kind==='taskDoneConfirm'){ bindTaskDoneConfirmModal(m); return; }
   if(m.kind==='foldQty'){ bindFoldQtyModal(m); return; }
+  if(m.kind==='workerSetDone'){ bindWorkerSetDoneModal(m); return; }
   if(m.kind==='qtyBreakdown'){ bindQtyBreakdownModal(m); return; }
   if(m.kind==='addLog'){ bindAddLogModal(m); return; }
   if(m.kind==='assignStaffPicker'){ bindAssignStaffPickerModal(m); return; }

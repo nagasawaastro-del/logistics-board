@@ -10387,6 +10387,7 @@ async function clientDoImport(c, mapped){
     c.setReplace = null; c.setReplaceFile = null; c.setReplaceClient = null;
   }
   c.msg += setChkMsg;
+  if(c.kind==='set'){ if(state.cdCache) Object.keys(state.cdCache).forEach(function(k){ if(k.indexOf('client-data:')===0) delete state.cdCache[k]; }); clientSetRemainRefresh(c.clientId, cname); } // モニターのセットの残り
   c.skipList = mapped.skipList || []; c.skipFile = file.name; c.skipKey = c.clientId+'|'+c.kind; c.skipOpen = false;
   showToast(c.msg);
   c.file = null; c.data = null; if(state.cdCache) Object.keys(state.cdCache).forEach(function(k){ if(k.indexOf('client-data:')===0) delete state.cdCache[k]; });
@@ -10518,6 +10519,7 @@ function bindClientData(){
       var r = await tpickKvUpdate(clientDataKey(c.clientId, c.kind, c.month), function(cur){ cur.imports = (cur.imports||[]).filter(function(i){ return i.id!==id; }); cur.rows = (cur.rows||[]).filter(function(x){ return x.imp!==id; }); return cur; });
       if(!r.ok){ showToast('⚠️ 保存できませんでした'); return; }
       c.data = r.value; showToast('取り消しました'); render();
+      if(c.kind==='set'){ var kn3 = {}; kn3[clientDataKey(c.clientId, c.kind, c.month)] = r.value; clientSetRemainRefresh(c.clientId, (((state.clientDefs||{}).clients||[]).filter(function(x){ return x.id===c.clientId; })[0] || {}).name || '', kn3); }
     });
   });
   var csv = document.getElementById('cdCsv');
@@ -12014,6 +12016,7 @@ function bindClientHub(){
     if(!r.ok){ showToast('⚠️ 保存できませんでした'); render(); return; }
     (state.cdCache || (state.cdCache = {}))[key] = { at: Date.now(), v: r.value };
     if(c.dataKey===key) c.data = r.value;
+    var kn = {}; kn[key] = r.value; clientSetRemainRefresh(cl.id, cl.name, kn); // モニターのセットの残り(待たない)
     await appendAuditLog({ action:'荷主のセット指示書を変更', target: cl.name+' / '+target, before:null, after: label });
     render();
   };
@@ -12102,6 +12105,7 @@ function bindClientHub(){
     (state.cdCache || (state.cdCache = {}))[key] = { at: Date.now(), v: r.value };
     if(c.dataKey===key) c.data = r.value;
     if(c.setImp===id) c.setImp = undefined;
+    var kn2 = {}; kn2[key] = r.value; clientSetRemainRefresh(cl.id, cl.name, kn2);
     await appendAuditLog({ action:'荷主のセット指示書を削除', target: cl.name+' / '+x.file, before: fmtDateTime(x.at)+' 取込・'+n+'行', after: null });
     showToast('「'+x.file+'」を削除しました('+n+'行)'); render();
   }); });
@@ -25098,6 +25102,61 @@ function bindTaskDoneConfirmModal(m){
   if(yes) yes.addEventListener('click', function(){ answer(true); });
   if(no) no.addEventListener('click', function(){ answer(false); });
 }
+/* ---------- セットの残り(モニター用の小さな一覧。2026-12-21) ----------
+   kv「client-set-remain」= { at, client, total, files: [{ file, at, sets, setsAll, items, itemsOpen }] }。
+   セット指示書(1か月で約0.5MB)をモニターが読まなくて済むよう、完了日を入れたとき・取り込んだとき・消したときに、今月と前の月の指示書から作り直して保存する */
+var CLIENT_SET_REMAIN_KEY = 'client-set-remain';
+function clientSetRemainCalc(docs){
+  var files = [];
+  docs.forEach(function(v){
+    if(!v) return;
+    var rows = clientSetApply(v);
+    (v.imports || []).forEach(function(im){
+      var all = rows.filter(function(r){ return r.imp===im.id; }); if(!all.some(function(r){ return r.setCode; })) return;
+      var LS = clientSetLineStarts(all), sets = 0, setsAll = 0, it = {};
+      all.forEach(function(r, i){
+        if(!r.setCode) return;
+        var x = it[r.setCode] || (it[r.setCode] = { open: false });
+        if(!r.done) x.open = true;
+        if(LS[i]){ var q = clientQ(r.setQty); setsAll += q; if(!r.done) sets += q; }
+      });
+      var codes = Object.keys(it);
+      if(sets>0) files.push({ file: im.file || '', at: im.at || '', sets: sets, setsAll: setsAll, items: codes.length, itemsOpen: codes.filter(function(c){ return it[c].open; }).length });
+    });
+  });
+  files.sort(function(a, b){ return a.at < b.at ? -1 : 1; }); // 古い指示書から(先にやる物)
+  return { total: files.reduce(function(a, f){ return a + f.sets; }, 0), files: files };
+}
+async function clientSetRemainSave(clName, docs){
+  try{
+    var R = clientSetRemainCalc(docs);
+    await tpickKvUpdate(CLIENT_SET_REMAIN_KEY, function(){ return { at: new Date().toISOString(), client: clName || '', total: R.total, files: R.files }; });
+    state.setRemain = { at: Date.now(), v: { client: clName || '', total: R.total, files: R.files } };
+  }catch(e){}
+}
+/* 荷主ページで変えたあと: 今月と前の月の指示書(画面が読んでいる物を使い、無ければ読む)から作り直す。known = { key: 保存したばかりの中身 } */
+async function clientSetRemainRefresh(clId, clName, known){
+  try{
+    var mon = todayStr().slice(0,7), keys = [clientDataKey(clId, 'set', mon), clientDataKey(clId, 'set', wsdPrevMonth(mon))], cache = state.cdCache || {}, docs = [];
+    for(var i=0; i<keys.length; i++){
+      var k = keys[i], v = known && known[k] ? known[k] : (cache[k] && !cache[k].loading && cache[k].v) ? cache[k].v : null;
+      if(!v){ v = await loadKeyJson(k, function(){ return { rows: [], imports: [] }; }); if(isUnverified(v)) return; }
+      docs.push(v);
+    }
+    await clientSetRemainSave(clName, docs);
+  }catch(e){}
+}
+/* モニター: 5分ごとに読み直す(小さいので通信はわずか) */
+function monSetRemain(){
+  var R = state.setRemain;
+  if((!R || Date.now() - R.at > 5*60000) && !state.setRemainLoading){
+    state.setRemainLoading = true;
+    loadKeyJson(CLIENT_SET_REMAIN_KEY, function(){ return null; }).then(function(v){ state.setRemain = { at: Date.now(), v: (v && !isUnverified(v)) ? v : (R && R.v) || null }; })
+      .catch(function(){ state.setRemain = { at: Date.now(), v: (R && R.v) || null }; }).then(function(){ state.setRemainLoading = false; if(state.role==='monitor') render(); });
+  }
+  return R ? R.v : null;
+}
+function monSetFileName(f){ return String(f||'').replace(/\.(xlsx|xlsm|xls|csv)$/i,'').replace(/[（(]?\s*(セット)?作業指示書?\s*[)）]?$/,'').replace(/セット作業指示書?|作業指示書?/g,'').trim(); }
 /* ---------- 作業記録から荷主のセット指示書を完了にする(2026-12-17) ----------
    作業中の作業の名前に荷主のキーワード(請求の設定の「作業名のキーワード」。はじめは「モビイクス」。例: ＶＣ(モビイクス様))があれば「📦 セット指示書の完了」を出す。
    押すと、その荷主のセット指示書(kv「client-data:荷主ID:set:月」の今月と前の月)を読み、未完了のアイテムがある指示書ファイルを出す。
@@ -25150,7 +25209,7 @@ async function openWorkerSetDone(){
 }
 function renderWorkerSetDoneModal(m){
   var head = '<div class="modal-task-name">📦 セット指示書の完了'+(m.cl ? '('+esc(m.cl.name.replace(/株式会社/g,''))+')' : '')+'</div>';
-  var close = '<button type="button" class="modal-cancel" id="wsdClose" style="width:100%;margin-top:10px;">閉じる</button>';
+  var close = '<div class="modal-actions" style="display:flex;margin-top:10px;"><button type="button" class="modal-cancel" id="wsdClose">閉じる</button></div>';
   var wrap = function(inner){ return '<div class="modal-overlay" id="modalOverlay"><div class="modal-card" id="workerSetDone" style="max-width:640px;text-align:left;">'+head+inner+close+'</div></div>'; };
   if(m.loading) return wrap('<div class="pool-hint" style="margin:14px 0;">セット指示書を読み込み中…</div>');
   if(m.err) return wrap('<div class="vc-warning-box" style="margin:12px 0;">'+esc(m.err)+'</div>');
@@ -25169,7 +25228,7 @@ function renderWorkerSetDoneModal(m){
       if(x.done) return '<div style="display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--paper-line);border-radius:10px;color:var(--slate-500);background:var(--paper-100);"><span style="font-size:18px;">✓</span><div style="flex:1;">'+esc(x.name || x.code)+'<div class="sk-minor">'+esc(x.code)+' ・ '+formatNum(x.qty)+'個</div></div><span class="sk-minor">'+esc(x.done.slice(5).replace('-','/'))+' 完了</span></div>';
       return '<label style="display:flex;gap:10px;align-items:center;padding:10px;border:1px solid var(--paper-line);border-radius:10px;cursor:pointer;'+(m.sel[x.code] ? 'background:#EEF2FF;border-color:#6366F1;' : '')+'"><input type="checkbox" data-wsd-item="'+esc(x.code)+'"'+(m.sel[x.code] ? ' checked' : '')+' style="width:24px;height:24px;"><div style="flex:1;"><b>'+esc(x.name || x.code)+'</b><div class="sk-minor">'+esc(x.code)+'</div></div><b style="font-size:16px;white-space:nowrap;">'+formatNum(x.qty)+'個</b></label>';
     }).join('')+'</div>'+
-    '<button type="button" class="modal-confirm" id="wsdSave" style="width:100%;margin-top:12px;"'+(n && !m.busy ? '' : ' disabled')+'>✅ 選んだ '+n+'アイテムを完了にする(今日 '+esc(t.slice(5).replace('-','/'))+')</button>');
+    '<div class="modal-actions" style="display:flex;margin-top:12px;"><button type="button" class="modal-confirm" id="wsdSave"'+(n && !m.busy ? '' : ' disabled style="opacity:.45;"')+'>✅ 選んだ '+n+'アイテムを完了にする(今日 '+esc(t.slice(5).replace('-','/'))+')</button></div>');
 }
 function bindWorkerSetDoneModal(m){
   var cl = document.getElementById('wsdClose'); if(cl) cl.addEventListener('click', function(){ state.modal = null; state.suppressRender = false; render(); });
@@ -25194,6 +25253,7 @@ function bindWorkerSetDoneModal(m){
     if(!r.ok){ m.msg = '⚠️ 保存できませんでした(通信を確かめて、もう一度押してください)'; render(); return; }
     (state.cdCache || (state.cdCache = {}))[key] = { at: Date.now(), v: r.value };
     m.docs.forEach(function(D){ if(D.month===f.month) D.v = r.value; });
+    clientSetRemainSave(m.cl.name, m.docs.map(function(D){ return D.v; })); // モニターのセットの残り(待たない)
     wsdBuild(m); m.sel = {};
     var f2 = m.files.filter(function(x){ return x.id===imp; })[0];
     m.msg = '✅ '+codes.length+'アイテムを完了にしました'+(f2 && !f2.open ? '(この指示書は全部完了しました)' : '');
@@ -27630,6 +27690,14 @@ function renderMonitor(){
           '<div><span>バラ</span><b>'+(shipToday.splitWith ? formatNum(shipToday.baraCount)+'ピース'+(shipToday.splitWith<shipToday.splitTotal?'※':'') : 'データなし')+'</b></div>'+
         '</div>'+
       '</div>'+
+      (function(){ // セットの残り(2026-12-21)
+        var R = monSetRemain(); if(!R) return '';
+        var fs = R.files || [];
+        return '<div class="mon-footer-col"><div class="mon-footer-title">📦 セットの残り('+esc(String(R.client||'').replace(/株式会社/g,''))+')</div><div class="mon-footer-stats">'+
+          '<div><span>残り(全部)</span><b>'+formatNum(R.total||0)+'セット</b></div>'+
+          (fs.length ? fs.slice(0, 5).map(function(f){ return '<div><span>'+esc(monSetFileName(f.file))+'</span><b>'+formatNum(f.sets)+'セット</b><span>アイテム 残り '+formatNum(f.itemsOpen)+' / '+formatNum(f.items)+'</span></div>'; }).join('')+(fs.length>5 ? '<div><span>ほか '+(fs.length-5)+'件</span></div>' : '') : '<div><span>未完了の指示書はありません</span></div>')+
+        '</div></div>';
+      })()+
     '</div>'+
   '</div></div>';
 }

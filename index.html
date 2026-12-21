@@ -11769,7 +11769,9 @@ function renderClientSlip(cl){
     '<details style="margin-top:12px;"'+(ready ? '' : ' open')+'><summary style="cursor:pointer;font-size:13px;">お届け先マスタを取り込み直す'+(st.master ? ' <span style="color:#067647;font-weight:700;">✓ 保存済み '+Object.keys(st.master).length+'センター</span>' : '')+'</summary>'+
       '<div class="pool-hint" style="margin:6px 0;">B2クラウドのアドレス帳から出した「お届け先マスタ」の CSV を選ぶと、保存してあるマスタと入れ替えます(センターが増えた・住所が変わったときだけ)。会社・部門名かお届け先名にある記号(FSZ1 など)でセンターを見分けます。今: '+(st.master ? esc(st.masterFile||'')+'・'+esc(fmtDateTime(st.masterAt)) : 'なし')+'<br>'+
       (st.header ? 'ご依頼主・請求先・品名・荷扱い・送り状の種類は固定です(見本: '+esc(st.file||'')+')。' : '・<b>見本の送り状</b>(はじめの1回だけ): B2クラウドの「発行済データ」の CSV(1件でよい)。ご依頼主・請求先・品名・荷扱い・送り状の種類などをこの見本と同じにします。')+'</div>'+
-      '<input type="file" id="chB2File" accept=".csv"'+(st.header ? '' : ' multiple')+'>'+
+      '<div class="ll-form-group shukei-drop" data-b2-drop="1" style="margin:8px 0 0;"><div class="ll-form-group-title">送り状の設定の取り込み</div>'+ // ほかの取り込みと同じ形(ボタンかドラッグ&ドロップ。2026-12-22)
+        '<label class="add-btn" style="display:inline-block;cursor:pointer;">📄 CSVファイルを選んで取り込む'+(st.header ? '' : '(複数可)')+'<input type="file" id="chB2File" accept=".csv,text/csv"'+(st.header ? '' : ' multiple')+' style="display:none;"></label>'+
+        '<span class="shukei-drop-hint">またはCSVファイルをこの枠にドラッグ&ドロップ</span></div>'+
       (state.b2SlipMsg ? '<div class="pool-hint" style="white-space:pre-line;margin-top:6px;">'+esc(state.b2SlipMsg)+'</div>' : '')+
     '</details></div>';
 }
@@ -11809,6 +11811,11 @@ function bindB2Slip(cl){
   var c = clientDataState(), clampN = function(v){ return Math.max(1, Math.min(99, Math.round(Number(v)) || 1)); };
   var keepN = function(){ document.querySelectorAll('[data-b2-pick-n]').forEach(function(el){ var p = (c.b2Pick || [])[Number(el.getAttribute('data-b2-pick-n'))]; if(p) p.n = clampN(el.value); }); };
   var f = document.getElementById('chB2File'); if(f) f.addEventListener('change', function(){ var fs = Array.prototype.slice.call(f.files||[]); if(fs.length){ keepN(); b2SlipImport(fs); } });
+  document.querySelectorAll('[data-b2-drop]').forEach(function(zone){
+    ['dragenter','dragover'].forEach(function(ev){ zone.addEventListener(ev, function(e){ e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; zone.classList.add('is-dragover'); }); });
+    zone.addEventListener('dragleave', function(e){ if(!zone.contains(e.relatedTarget)) zone.classList.remove('is-dragover'); });
+    zone.addEventListener('drop', function(e){ e.preventDefault(); zone.classList.remove('is-dragover'); var fs = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []).filter(function(x){ return /\.csv$/i.test(x.name); }); if(fs.length){ keepN(); b2SlipImport(fs); } else appAlert('CSV ファイルをドロップしてください'); });
+  });
   var d = document.getElementById('chB2Date'); if(d) d.addEventListener('change', function(){ c.b2Date = d.value; });
   var hd = document.getElementById('chB2Head'); if(hd) hd.addEventListener('change', function(){ b2SlipHeadSet(hd.checked); });
   document.querySelectorAll('[data-b2-pick-n]').forEach(function(el){ el.addEventListener('change', function(){ keepN(); render(); }); });
@@ -25083,7 +25090,7 @@ function renderTaskDoneConfirmModal(m){
     '<div class="modal-card" id="taskDoneConfirm">'+
       '<div class="modal-task-name">'+(m.preBreak ? '休憩前の作業' : '')+'「'+esc(t.name)+'」は終わりましたか?</div>'+
       '<div class="pool-hint" style="margin:6px 0 14px;">'+(m.remainingText ? esc(m.remainingText)+'と見込まれます。' : '')+'途中で別の作業へ移る場合は「まだ途中」を選んでください。</div>'+
-      '<div style="display:flex;flex-direction:column;gap:8px;">'+
+      '<div class="modal-actions" style="flex-direction:column;gap:8px;">'+ // ほかのポップアップと同じ太さのボタン(2026-12-22)
         '<button type="button" class="modal-confirm" id="taskDoneYesBtn" style="width:100%;">✅ 終わった(完了にする)</button>'+
         '<button type="button" class="modal-cancel" id="taskDoneNoBtn" style="width:100%;">⏸ まだ途中(未完了のまま)</button>'+
       '</div>'+
@@ -25365,7 +25372,7 @@ function renderFoldQtyModal(m){
       '<label style="display:block;font-size:13px;font-weight:700;margin-bottom:10px;">'+(m.fkind==='machine' ? '上がった数(良品・バラ)' : 'できた数')+(m.fkind!=='machine' && m.plans.length===1 && m.plans[0].unit ? '('+esc(m.plans[0].unit)+')' : (m.plans.some(function(p){ return p.unit==='セット'; }) ? '(計画の単位。セット品はセットの数)' : ''))+'<input type="number" id="foldQty" inputmode="numeric" min="0" style="'+inputStyle+'"></label>'+
       '<label style="display:block;font-size:13px;font-weight:700;margin-bottom:10px;">不良数(あれば)<input type="number" id="foldDefect" inputmode="numeric" min="0" style="'+inputStyle+'"></label>'+
       '<div id="foldErr" style="color:#B42318;font-size:13px;font-weight:700;min-height:18px;margin-bottom:6px;"></div>'+
-      '<div style="display:flex;flex-direction:column;gap:8px;">'+
+      '<div class="modal-actions" style="flex-direction:column;gap:8px;">'+ // ほかのポップアップと同じ太さのボタン(2026-12-22)
         '<button type="button" class="modal-confirm" id="foldSaveBtn" style="width:100%;">記録する</button>'+
         '<button type="button" class="modal-cancel" id="foldSkipBtn" style="width:100%;">入れない</button>'+
       '</div>'+

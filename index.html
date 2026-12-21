@@ -21486,6 +21486,8 @@ function renderCoopLabel(){
   }).join('');
   return html;
 }
+/* 端数の箱(入数に足りない箱。例: 入数40 で 10)は、入数の数字を丸で囲む(2026-12-21) */
+function coopFracMark(q, pack){ var t = esc(String(q)); return pack>0 && q<pack ? '<span class="frac">'+t+'</span>' : t; }
 /* 縦向きの JAN バーコード用の横長の SVG(印刷のときに 90度回す)。w = 長さ(mm)、h = 棒の高さ(mm)。棒の並びは ean13Svg と同じ */
 function coopBarcodeSvg(code, w, h){
   var s = ean13Svg(code, 40); if(!s) return '';
@@ -21509,7 +21511,7 @@ function coopPrintLabels(labels, title, byDest){
       row(8, '注文番号', esc(r.no), 'mid')+
       row(10, 'JANコード', esc(r.jan), 'big')+
       row(14, '商品名', (pn ? '(' + esc(pn) + ')<br>' : '')+esc(r.name), 'name')+
-      row(10, 'ケース入数', l.qty!==undefined ? esc(String(l.qty)) : r.pack ? esc(String(r.pack)) : '', 'big')+ // その箱に入れる数(見本は型の入数)
+      row(10, 'ケース入数', l.qty!==undefined ? coopFracMark(l.qty, r.pack) : r.pack ? esc(String(r.pack)) : '', 'big')+ // その箱に入れる数(見本は型の入数)。端数の箱は丸で囲む
       row(14, '納品個口<br>数', l.n ? esc(String(l.n))+' 個口' : '<span style="display:inline-block;width:22mm;"></span>個口', 'big')+ // 見本は空ける
       row(10, '取引先名', esc(COOP_TRADER), 'big')+
     '</table>'+(bc ? '<div class="bc">'+bc+'</div>' : '')+'<div class="ft">'+esc(COOP_FOOT)+'</div>';
@@ -21525,7 +21527,8 @@ function coopPrintLabels(labels, title, byDest){
     '.cm td{text-align:center;} .cm td.kai{font-size:3.6mm;letter-spacing:0.3mm;} .cm td.mid{font-size:3.6mm;} .cm td.big{font-size:4.8mm;} .cm td.name{text-align:left;font-size:3.6mm;}'+
     '.cm .bc{position:absolute;left:128mm;top:30mm;width:36mm;height:9mm;transform-origin:0 0;transform:rotate(90deg);}'+
     '.cm .bc svg{display:block;}'+
-    '.cm .ft{position:absolute;left:0;top:92mm;width:117mm;text-align:right;font-size:2.8mm;}';
+    '.cm .ft{position:absolute;left:0;top:92mm;width:117mm;text-align:right;font-size:2.8mm;}'+
+    '.frac{display:inline-block;min-width:1.5em;padding:0.2mm 1.6mm;border:0.45mm solid #000;border-radius:999px;line-height:1.15;}';
   printHtmlDoc(title, html, css);
 }
 function coopPrint(byDest){
@@ -21652,7 +21655,7 @@ function nsPrintLabels(labels, title){
     return '<table>'+
       '<tr style="height:42mm;"><th></th><td class="top">'+(bc ? '<div class="bc">'+bc+'</div>' : '')+'<div class="tn">'+esc(r.name)+'</div></td></tr>'+
       '<tr style="height:18mm;"><th>商品名</th><td class="name">('+esc(r.code)+')<br>'+esc(r.name)+'</td></tr>'+
-      '<tr style="height:9mm;"><th>入数</th><td class="qty">'+esc(String(l.qty!==undefined ? l.qty : (r.pack || '')))+'</td></tr>'+
+      '<tr style="height:9mm;"><th>入数</th><td class="qty">'+(l.qty!==undefined ? coopFracMark(l.qty, r.pack) : esc(String(r.pack || '')))+'</td></tr>'+
       '<tr style="height:21mm;"><th>発送元</th><td class="from"><b>'+esc(NS_SENDER[0])+'</b><br>'+esc(NS_SENDER[1])+'<br>'+esc(NS_SENDER[2])+'</td></tr>'+
     '</table><div class="ft">'+esc(NS_FOOT)+'</div>';
   };
@@ -21664,7 +21667,8 @@ function nsPrintLabels(labels, title){
     '.ns th{width:16mm;font-size:3.8mm;font-weight:700;text-align:center;}'+
     '.ns td.top{text-align:center;vertical-align:top;padding-top:2mm;} .ns .bc svg{display:inline-block;} .ns .tn{font-size:3mm;margin-top:2.5mm;}'+
     '.ns td.name{text-align:left;font-size:3.9mm;} .ns td.qty{text-align:center;font-size:4.6mm;} .ns td.from{text-align:center;font-size:3.9mm;} .ns td.from b{font-size:4.8mm;}'+
-    '.ns .ft{position:absolute;left:0;top:91.5mm;width:134mm;text-align:right;font-size:2.6mm;}';
+    '.ns .ft{position:absolute;left:0;top:91.5mm;width:134mm;text-align:right;font-size:2.6mm;}'+
+    '.frac{display:inline-block;min-width:1.5em;padding:0 1.6mm;border:0.45mm solid #000;border-radius:999px;line-height:1.15;}';
   printHtmlDoc(title, html, css);
 }
 function bindNsLabel(){

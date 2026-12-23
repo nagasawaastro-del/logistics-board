@@ -1432,6 +1432,19 @@ body{font-feature-settings:"tnum";}
 .nav-more-ic{transition:transform .15s ease;}
 .nav-more[aria-expanded="true"] .nav-more-ic{transform:rotate(90deg);}
 .nav-editor{text-align:left;}
+/* トップの「CSVの取り込み」(1つの枠で種類を見分ける) */
+.ci-card{border:2px dashed var(--paper-line);border-radius:16px;background:var(--paper-50);padding:14px 24px;margin:0 0 16px;}
+.ci-card.is-dragover{border-color:var(--dash-acc);background:rgba(99,102,241,.08);}
+.ci-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
+.ci-title{font-size:18px;font-weight:700;color:var(--ink-text);}
+.ci-hint{flex:1;min-width:200px;font-size:13px;color:var(--slate-500);}
+.ci-card label.hd-btn{min-height:44px;cursor:pointer;}
+.ci-card label.hd-btn:focus-within{outline:3px solid rgba(99,102,241,.45);outline-offset:2px;}
+.ci-card input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;}
+.ci-result{list-style:none;margin:12px 0;padding:10px 0 0;border-top:1px solid var(--paper-line);font-size:14px;line-height:1.7;color:var(--ink-text);word-break:break-word;}
+.ci-result .hd-btn{min-height:36px;padding:5px 12px;margin-left:8px;}
+.ci-choice{display:flex;flex-direction:column;gap:8px;}
+.ci-choice .app-dialog-btn{flex:none;width:100%;}
 /* 更新のお知らせ。作業の確認画面・作業指示(100以上)は、この上に出す */
 #whatsNew{z-index:95;}
 .whats-new{text-align:left;max-width:520px;}
@@ -14448,7 +14461,7 @@ function bindVcAllocDestEditor(d){
    管理者のCSV取込(作業の件数。作業への振り分けを確認してから取り込む)は、間違って取り込まないよう、ここには入れない。 */
 function sharedDataKindOf(text){
   var head = shukeiParseTable(text)[0] || [];
-  if(head.indexOf('ブロック略称')!==-1) return 'logizard';
+  if(head.indexOf('ブロック略称')!==-1 && head.indexOf('出荷引当数')===-1 && head.indexOf('出荷指示数')===-1) return 'logizard';
   if(head.indexOf('商品ID')!==-1 && head.indexOf('出荷指示数')!==-1 && head.indexOf('出荷先ID')!==-1) return 'vcOrder';
   if(shukeiYayoiSitesIn(text).length) return 'yayoi';
   return null;
@@ -18235,6 +18248,7 @@ function render(){
     return;
   }
   maybeShowWhatsNew();
+  if(csvInboxQueue.length && state.role!=='wvImport'){ var ciLeft = csvInboxQueue.length; csvInboxQueue = []; showToast('⚠️ 画面を移ったので、残りの出荷のCSV '+ciLeft+'件は取り込んでいません'); }
   var savedScrollY = window.scrollY;
   var vcListElBefore = document.querySelector('.vc-slip-list');
   var savedVcScrollTop = vcListElBefore ? vcListElBefore.scrollTop : null;
@@ -18583,7 +18597,7 @@ function renderGateDashboard(){
       kpiTile('作業時間', fmtHM(wsum), '', '休憩を除く')+
     '</div>';
   }catch(e){ kpiHtml = ''; }
-  return renderMorningPrep({ present: people.length, red: cnt.red, plan: plan })+kpiHtml+'<section class="hd-grid">'+renderHomeTodoCard(label)+progress+staffCard+taskCard+statusCard+arrivalCard+coopCard+dataCard+'</section>';
+  return renderMorningPrep({ present: people.length, red: cnt.red, plan: plan })+renderCsvInbox()+kpiHtml+'<section class="hd-grid">'+renderHomeTodoCard(label)+progress+staffCard+taskCard+statusCard+arrivalCard+coopCard+dataCard+'</section>';
 }
 /* トップページの「今週の生協企画」(2026-10-29): 今週(月〜日)の生協の見積もりを、日付順に 得意先・件名・倉庫・品番の数・数量。
    データは kv「coop-plans」(kintone の同期のときに作る小さな一覧)。データの更新状況と一緒に読む */
@@ -18897,6 +18911,9 @@ document.addEventListener('click', function(ev){
    モニターには出さない(押す人がいないため)。確認画面が出ている間は、閉じてから出す */
 var WHATS_NEW_KEY = 'll-whats-new-seen';
 var WHATS_NEW = [
+  { id:'2026-12-24b', date:'12月24日', items:[
+    ['CSVの取り込みを1か所にしました', 'トップの「CSVの取り込み」に、出荷・在庫・VCの出荷指示のCSVをまとめて置けます。今までの画面からも取り込めます。']
+  ]},
   { id:'2026-12-24', date:'12月24日', items:[
     ['メニューを短くしました', '見当たらない画面は「ほかの画面」を押すと出ます。いつも出す画面は、その一番下の「メニューを選ぶ」で選べます。'],
     ['トップに「朝の準備」が出ます', '朝にすることを順番に出します。取り込みなどが済むと印が付きます。'],
@@ -18939,6 +18956,117 @@ document.addEventListener('click', function(ev){
   var t = ev.target; if(!t || !t.closest) return;
   if(t.closest('[data-whats-new-close]')) closeWhatsNew();
   else if(t.closest('[data-whats-new-open]')) openWhatsNew(WHATS_NEW);
+});
+/* ---------- CSVの取り込みを1つの枠に(2026-12-24) ----------
+   トップに置いたCSVを、中身(見出し)から見分けて、今までの取り込みに渡す。取り込みの中身・確認・権限は今までと同じ。
+     出荷のCSV → 作業量CSV取込の確認画面(今日の日付。複数なら1つずつ順番に)
+     ロジザード・弥生の在庫 → 在庫・kintone取込と同じ(管理者のログインが要る)
+     Amazon VC だけのCSV → 作業量にもVC引当にも使う形なので、どちらに使うかを聞く */
+var csvInboxQueue = []; // 作業量CSV取込で、これから確認画面を出すファイル
+var csvInboxBusy = false;
+function csvInboxKindOf(text){
+  var rows = shukeiParseTable(text), head = rows[0] || [], has = function(n){ return head.indexOf(n)!==-1; };
+  var kind = sharedDataKindOf(text);
+  if(kind==='logizard' || kind==='yayoi') return kind;
+  var ship = has('荷主出荷NO') && has('出荷引当数');
+  var iCust = head.indexOf('取引先名');
+  var custs = iCust===-1 ? [] : rows.slice(1).map(function(r){ return r[iCust]||''; }).filter(Boolean);
+  var onlyVc = custs.length>0 && custs.every(function(c){ return /VC/i.test(c); });
+  var vc = has('商品ID') && has('出荷指示数') && has('出荷先ID') && (onlyVc || !ship);
+  if(ship && vc) return 'shipOrVc';
+  return ship ? 'ship' : (vc ? 'vcOrder' : null);
+}
+/* 戻り値: 'vc' | 'ship' | 'both' | ''(やめる) */
+function csvInboxAskVc(name){
+  return new Promise(function(resolve){
+    var back = document.createElement('div'), prev = document.activeElement;
+    back.className = 'app-dialog-back no-print';
+    back.innerHTML = '<div class="app-dialog" role="dialog" aria-modal="true" aria-label="VCのCSVの使い道"><div class="app-dialog-msg"></div><div class="ci-choice">'+
+      '<button type="button" class="app-dialog-btn is-ok" data-ci-pick="both">両方に使う</button>'+
+      '<button type="button" class="app-dialog-btn is-cancel" data-ci-pick="vc">VC引当の出荷指示だけ</button>'+
+      '<button type="button" class="app-dialog-btn is-cancel" data-ci-pick="ship">作業量だけ</button>'+
+      '<button type="button" class="app-dialog-btn is-cancel" data-ci-pick="">取り込まない</button></div></div>';
+    back.querySelector('.app-dialog-msg').textContent = '「'+name+'」は Amazon VC だけのCSVです。何に使いますか?';
+    function close(v){ document.removeEventListener('keydown', onKey, true); back.remove(); try{ if(prev && prev.focus) prev.focus(); }catch(e){} resolve(v); }
+    function onKey(e){ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(''); } }
+    document.addEventListener('keydown', onKey, true);
+    back.addEventListener('click', function(e){ var b = e.target.closest('[data-ci-pick]'); if(b) close(b.getAttribute('data-ci-pick')); });
+    document.body.appendChild(back);
+    requestAnimationFrame(function(){ back.classList.add('is-open'); });
+    back.querySelector('.is-ok').focus();
+  });
+}
+async function csvInboxImport(files){
+  files = Array.prototype.slice.call(files||[]);
+  if(!files.length || csvInboxBusy || !canAutoWrite()) return;
+  csvInboxBusy = true; state.csvInbox = { busy:true, msgs:[] }; render();
+  var msgs = [], ships = [], needLogin = false;
+  for(var i=0; i<files.length; i++){
+    var f = files[i];
+    try{
+      if(!/\.csv$/i.test(f.name)){ msgs.push('⚠️ '+f.name+': CSVファイル(.csv)ではないため取り込みませんでした'); continue; }
+      var kind = csvInboxKindOf(await shukeiReadFileText(f));
+      if(kind==='shipOrVc'){
+        var use = await csvInboxAskVc(f.name);
+        if(!use){ msgs.push('— '+f.name+': 取り込みをやめました'); continue; }
+        if(use!=='vc') ships.push(f);
+        kind = use==='ship' ? 'done' : 'vcOrder';
+      }
+      if(kind==='ship') ships.push(f);
+      else if(kind==='vcOrder') msgs = msgs.concat(await importSharedDataFiles([f], 'vcOrder'));
+      else if(kind==='logizard' || kind==='yayoi'){
+        if(hasManagerSession()) msgs = msgs.concat(await importSharedDataFiles([f], 'noVc'));
+        else { needLogin = true; msgs.push('🔒 '+f.name+': 在庫のCSVです。取り込みには管理者のログインが必要です(まだ取り込んでいません)'); }
+      }
+      else if(!kind) msgs.push('⚠️ '+f.name+': 出荷・在庫・VCの出荷指示のどのCSVか分かりませんでした。それぞれの画面から取り込んでください');
+    }catch(e){ msgs.push('⚠️ '+f.name+': 取り込みに失敗しました'); }
+  }
+  csvInboxBusy = false;
+  state.csvInbox = msgs.length ? { msgs: msgs, needLogin: needLogin } : null;
+  state.gateDataStatusAt = 0; // 「朝の準備」「データの更新状況」を読み直す
+  if(ships.length){
+    // 出荷のCSVは、作業への振り分けの確認画面が要るので、作業量CSV取込の画面で1つずつ進める
+    csvInboxQueue = ships;
+    state.wvTargetDate = todayStr(); state.wvViewData = null;
+    state.role = 'wvImport'; state.activeStaffId = null; state.modal = null;
+    render(); startPolling();
+  }else render();
+}
+/* 作業量CSV取込の画面が空いたら(確認画面・お知らせが閉じたら)、次のファイルの確認画面を出す。importOne: その画面の取り込み */
+var csvInboxTimer = null;
+function csvInboxNext(importOne, wait){
+  if(!csvInboxQueue.length) return;
+  clearTimeout(csvInboxTimer);
+  csvInboxTimer = setTimeout(function(){
+    if(!csvInboxQueue.length || state.role!=='wvImport' || state.autoMapImporting || state.modal) return; // 終わると描き直すので、そのときにまた呼ばれる
+    if(document.querySelector('.app-dialog-back')){ csvInboxNext(importOne, 300); return; } // お知らせが閉じるのを待つ
+    importOne(csvInboxQueue.shift());
+  }, wait||0);
+}
+function renderCsvInboxResult(){
+  var c = state.csvInbox; if(!c) return '';
+  if(c.busy) return '<div class="ci-result" role="status">取り込み中…</div>';
+  return '<ul class="ci-result" role="status">'+c.msgs.map(function(m){ return '<li>'+esc(m)+'</li>'; }).join('')+
+    '<li style="margin-top:6px;">'+(c.needLogin ? '<button type="button" class="hd-btn is-primary" style="margin-left:0;" data-nav-role="adminHub" data-nav-admin-tab="stockData">ログインして在庫を取り込む</button>' : '')+
+    '<button type="button" class="hd-btn"'+(c.needLogin ? '' : ' style="margin-left:0;"')+' data-ci-close="1">閉じる</button></li></ul>';
+}
+function renderCsvInbox(){
+  if(!canAutoWrite() || !state.appDataLoaded) return '';
+  return '<section class="ci-card" data-ci-drop="1"><div class="ci-row"><span class="ci-title">CSVの取り込み</span>'+
+    '<span class="ci-hint">出荷・在庫・VCの出荷指示のCSVを、まとめてここに置けます。種類は自動で見分けます。</span>'+
+    '<label class="hd-btn">'+llIcon('data',16)+'ファイルを選ぶ<input type="file" accept=".csv,text/csv" multiple data-ci-file="1"'+(csvInboxBusy ? ' disabled' : '')+'></label></div>'+
+    renderCsvInboxResult()+'</section>';
+}
+document.addEventListener('change', function(ev){ var t = ev.target; if(t && t.matches && t.matches('[data-ci-file]')){ var fs = Array.prototype.slice.call(t.files||[]); t.value = ''; csvInboxImport(fs); } });
+document.addEventListener('click', function(ev){ var t = ev.target; if(t && t.closest && t.closest('[data-ci-close]')){ state.csvInbox = null; render(); } });
+['dragenter','dragover','dragleave','drop'].forEach(function(type){
+  document.addEventListener(type, function(ev){
+    var z = ev.target && ev.target.closest && ev.target.closest('[data-ci-drop]'); if(!z) return;
+    if(type==='dragleave'){ if(!z.contains(ev.relatedTarget)) z.classList.remove('is-dragover'); return; }
+    ev.preventDefault();
+    if(type==='drop'){ z.classList.remove('is-dragover'); csvInboxImport(ev.dataTransfer && ev.dataTransfer.files); }
+    else { ev.dataTransfer.dropEffect = 'copy'; z.classList.add('is-dragover'); }
+  });
 });
 /* ---------- 朝の準備(2026-12-23) ----------
    朝にすることを順番に出し、データを見て済んだものに印を付ける。データで分からないものは「済みにする」「今日はなし」を押す。
@@ -20135,6 +20263,7 @@ function bindCsvImportPanel(){
       });
     };
     autoMapCsvInput.addEventListener('change', function(){ importAutoMapFile(autoMapCsvInput.files[0]); });
+    csvInboxNext(importAutoMapFile); // トップの「CSVの取り込み」から来た出荷のCSV
     document.querySelectorAll('[data-automap-drop]').forEach(function(zone){
       ['dragenter','dragover'].forEach(function(ev){
         zone.addEventListener(ev, function(e){ e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; zone.classList.add('is-dragover'); });
@@ -22187,6 +22316,8 @@ function renderCsvImportPanel(){
 
   workVolumePanel = '<div class="panel" style="margin-top:14px;">'+
     '<div class="panel-title">作業量CSV取込</div>'+
+    (csvInboxQueue.length ? '<div class="vc-import-status">このあと、あと'+csvInboxQueue.length+'件を続けて取り込みます('+csvInboxQueue.map(function(f){ return esc(f.name); }).join('・')+')</div>' : '')+
+    renderCsvInboxResult()+
     '<div class="pool-hint" style="margin-bottom:10px;">出荷のCSVから件数・明細数・出荷数量・ケース・バラを数え、得意先ごとに作業へ振り分けます。取込は履歴として残ります。</div>'+
     '<div style="display:flex;gap:10px;">'+
       '<div style="flex:0 1 240px;"><label style="font-size:12px;color:var(--slate-500);display:block;margin-bottom:4px;">対象日付</label><input type="date" id="autoMapTargetDate" value="'+(state.wvTargetDate||todayStr())+'" style="width:100%;border:1px solid var(--paper-line);border-radius:8px;padding:8px;"></div>'+

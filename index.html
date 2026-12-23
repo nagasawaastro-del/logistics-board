@@ -1432,6 +1432,15 @@ body{font-feature-settings:"tnum";}
 .nav-more-ic{transition:transform .15s ease;}
 .nav-more[aria-expanded="true"] .nav-more-ic{transform:rotate(90deg);}
 .nav-editor{text-align:left;}
+/* 更新のお知らせ。作業の確認画面・作業指示(100以上)は、この上に出す */
+#whatsNew{z-index:95;}
+.whats-new{text-align:left;max-width:520px;}
+.whats-new .panel-title{font-size:20px;}
+.whats-new-date{font-size:13px;font-weight:700;color:var(--slate-500);margin:16px 0 4px;}
+.whats-new-row{padding:10px 0;border-bottom:1px solid var(--paper-line);}
+.whats-new-row b{display:block;font-size:16px;}
+.whats-new-row span{display:block;font-size:14px;line-height:1.6;color:var(--slate-500);margin-top:2px;}
+.whats-new .modal-actions{margin-top:18px;}
 .nav-editor-group{font-size:13px;font-weight:700;color:var(--slate-500);margin:14px 0 4px;}
 .nav-editor-row{display:flex;align-items:center;gap:12px;min-height:44px;font-size:16px;cursor:pointer;border-bottom:1px solid var(--paper-line);}
 .nav-editor-row input{width:20px;height:20px;flex:none;}
@@ -18225,6 +18234,7 @@ function render(){
     bindAuthScreen();
     return;
   }
+  maybeShowWhatsNew();
   var savedScrollY = window.scrollY;
   var vcListElBefore = document.querySelector('.vc-slip-list');
   var savedVcScrollTop = vcListElBefore ? vcListElBefore.scrollTop : null;
@@ -18880,6 +18890,56 @@ document.addEventListener('click', function(ev){
   else if(t.closest('[data-nav-pins-reset]')){ try{ localStorage.removeItem(NAV_PINS_KEY); }catch(e){} render(); openNavEditor(); }
   else if(t.closest('[data-nav-editor-close]') || t.id==='navEditor') closeNavEditor();
 });
+/* ---------- 更新のお知らせ(2026-12-24) ----------
+   新しい版を出したあと、端末ごとに1回だけポップアップで変わったことを知らせる(読んだ印は localStorage。通信はしない)。
+   現場に関係のある変更を出すときは、WHATS_NEW の先頭に1つ足す(id は前と違う物にする。古い物は3つまで残す)。
+   小さな直しは足さなくてよい(足さなければポップアップは出ない)。
+   モニターには出さない(押す人がいないため)。確認画面が出ている間は、閉じてから出す */
+var WHATS_NEW_KEY = 'll-whats-new-seen';
+var WHATS_NEW = [
+  { id:'2026-12-24', date:'12月24日', items:[
+    ['メニューを短くしました', '見当たらない画面は「ほかの画面」を押すと出ます。いつも出す画面は、その一番下の「メニューを選ぶ」で選べます。'],
+    ['トップに「朝の準備」が出ます', '朝にすることを順番に出します。取り込みなどが済むと印が付きます。'],
+    ['文字を大きくしました', '長い説明は1行にたたみました。続きは「? 説明」を押すと読めます。'],
+    ['更新のお知らせが出ます', '変わったことがあるとき、開き直したあとに1回だけ出ます。']
+  ]}
+];
+var whatsNewDone = false; // 印を保存できない端末でも、開いている間に何度も出さない
+function whatsNewUnread(){
+  var seen = ''; try{ seen = localStorage.getItem(WHATS_NEW_KEY)||''; }catch(e){}
+  var i = WHATS_NEW.findIndex(function(n){ return n.id===seen; });
+  return i===-1 ? (seen ? WHATS_NEW : WHATS_NEW.slice(0, 1)) : WHATS_NEW.slice(0, i); // はじめての端末は、いちばん新しい物だけ
+}
+function maybeShowWhatsNew(){
+  if(state.role==='monitor'){ var d = document.getElementById('whatsNew'); if(d) d.remove(); return; }
+  if(whatsNewDone || state.modal || document.getElementById('whatsNew')) return;
+  var list = whatsNewUnread();
+  if(list.length) openWhatsNew(list); else whatsNewDone = true;
+}
+// #app の外に置く(描き直しで消えないように)
+function openWhatsNew(list){
+  var old = document.getElementById('whatsNew'); if(old) old.remove();
+  var d = document.createElement('div');
+  d.id = 'whatsNew'; d.className = 'modal-overlay no-print';
+  d.innerHTML = '<div class="modal-card whats-new" role="dialog" aria-modal="true" aria-label="更新のお知らせ">'+
+    '<div class="panel-title">アプリを新しくしました</div>'+
+    list.map(function(n){
+      return '<div class="whats-new-date">'+esc(n.date)+'</div>'+n.items.map(function(x){ return '<div class="whats-new-row"><b>'+esc(x[0])+'</b><span>'+esc(x[1])+'</span></div>'; }).join('');
+    }).join('')+
+    '<div class="modal-actions"><button type="button" class="modal-confirm" data-whats-new-close="1">わかりました</button></div>'+
+  '</div>';
+  document.body.appendChild(d);
+}
+function closeWhatsNew(){
+  var d = document.getElementById('whatsNew'); if(!d) return;
+  d.remove(); whatsNewDone = true;
+  try{ localStorage.setItem(WHATS_NEW_KEY, WHATS_NEW[0].id); }catch(e){}
+}
+document.addEventListener('click', function(ev){
+  var t = ev.target; if(!t || !t.closest) return;
+  if(t.closest('[data-whats-new-close]')) closeWhatsNew();
+  else if(t.closest('[data-whats-new-open]')) openWhatsNew(WHATS_NEW);
+});
 /* ---------- 朝の準備(2026-12-23) ----------
    朝にすることを順番に出し、データを見て済んだものに印を付ける。データで分からないものは「済みにする」「今日はなし」を押す。
    押した印は kv「morning-prep」(今日の分だけの小さな記録)に入れ、全部の端末で同じにする。読むのは「データの更新状況」と一緒(1分に1回まで) */
@@ -19014,7 +19074,8 @@ function renderTopbar(){
     (pinned.length ? '<div class="nav-group">よく使う画面</div>'+pinned.map(navItem).join('') : '')+
     (nRest ? '<button type="button" class="topbar-nav-item nav-more" data-nav-more="1" aria-expanded="'+(state.navMoreOpen ? 'true' : 'false')+'"><span class="nav-ic nav-more-ic">'+llIcon('chevron')+'</span>ほかの画面('+nRest+')</button>' : '')+
     (state.navMoreOpen ? rest.map(function(g){ return '<div class="nav-group">'+esc(g.label)+'</div>'+g.items.map(navItem).join(''); }).join('') : '')+
-    (state.navMoreOpen || !nRest ? '<button type="button" class="topbar-nav-item nav-edit" data-nav-edit="1"><span class="nav-ic">'+llIcon('settingsHub')+'</span>メニューを選ぶ</button>' : '')+
+    (state.navMoreOpen || !nRest ? '<button type="button" class="topbar-nav-item nav-edit" data-nav-edit="1"><span class="nav-ic">'+llIcon('settingsHub')+'</span>メニューを選ぶ</button>'+
+      '<button type="button" class="topbar-nav-item nav-edit" data-whats-new-open="1"><span class="nav-ic">'+llIcon('activity')+'</span>更新のお知らせ</button>' : '')+
   '</div>';
   return ''+
   '<div class="topbar">'+

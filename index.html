@@ -1432,6 +1432,9 @@ body{font-feature-settings:"tnum";}
 .nav-more-ic{transition:transform .15s ease;}
 .nav-more[aria-expanded="true"] .nav-more-ic{transform:rotate(90deg);}
 .nav-editor{text-align:left;}
+/* 通信が切れて、作業の記録を端末にためている間の帯 */
+.outbox-bar{position:sticky;top:0;z-index:94;margin:8px 12px;display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;background:#FFFAEB;color:#7A2E0E;border:2px solid #F79009;border-radius:12px;padding:10px 16px;font-size:15px;line-height:1.5;}
+.outbox-bar span{font-size:14px;}
 /* トップの「CSVの取り込み」(1つの枠で種類を見分ける) */
 .ci-card{border:2px dashed var(--paper-line);border-radius:16px;background:var(--paper-50);padding:14px 24px;margin:0 0 16px;}
 .ci-card.is-dragover{border-color:var(--dash-acc);background:rgba(99,102,241,.08);}
@@ -2399,7 +2402,7 @@ html[data-app-theme="dark"] svg [stroke="#fff" i]{stroke:var(--dk-line)}
     if(status===402 || msg.indexOf('exceed_egress_quota')!==-1 || msg.indexOf('service for this project is restricted')!==-1) return 'restricted';
     if(code==='42501' || status===403 || msg.indexOf('row-level security')!==-1 || msg.indexOf('permission denied')!==-1) return 'permission';
     if(code==='PGRST301' || code==='PGRST302' || status===401 || msg.indexOf('jwt')!==-1) return 'auth';
-    if(msg.indexOf('failed to fetch')!==-1 || msg.indexOf('networkerror')!==-1 || msg.indexOf('network request failed')!==-1 || msg.indexOf('load failed')!==-1) return 'network';
+    if(msg.indexOf('failed to fetch')!==-1 || msg.indexOf('networkerror')!==-1 || msg.indexOf('network request failed')!==-1 || msg.indexOf('load failed')!==-1 || msg.indexOf('network connection')!==-1 || msg.indexOf('internet connection')!==-1) return 'network';
     return 'other';
   }
   function makeStorageError(op, key, cause, kind){
@@ -2599,14 +2602,16 @@ html[data-app-theme="dark"] svg [stroke="#fff" i]{stroke:var(--dk-line)}
        他の端末が先に書き込んでいた場合は conflict:true を返し、上書きしない。
        version が null の場合は「まだキーが無い」前提で新規作成のみ行う。
        競合以外の失敗は { ok:false, error } を返し、アプリ本体にも通知する。 */
-    setIfVersion: async function(key, value, version){
+    setIfVersion: async function(key, value, version, quietNetwork){
+      // quietNetwork: 通信エラーは知らせずに返す(呼び出し元が端末にためるか、自分で知らせる)
+      var report = function(err){ if(!(quietNetwork && err && err.kind==='network')) reportWriteFailure(err); };
       try{ guardWrite('write', key); }catch(ge){ return { ok:false, error: ge }; }
       window.storage.writeSeq++;
       if(version===null || version===undefined){
         var ins = await runQuery('write', key, function(){ return client.from('kv_store').insert({ key: key, value: value }).select('updated_at'); });
         if(ins.error){
           if(ins.error.cause && ins.error.cause.code==='23505'){ forgetCache(key); return { ok:false, conflict:true }; }
-          reportWriteFailure(ins.error);
+          report(ins.error);
           return { ok:false, error: ins.error };
         }
         var insVer = (ins.data && ins.data[0]) ? ins.data[0].updated_at : null;
@@ -2614,7 +2619,7 @@ html[data-app-theme="dark"] svg [stroke="#fff" i]{stroke:var(--dk-line)}
         return { ok:true, version: insVer };
       }
       var up = await runQuery('write', key, function(){ return client.from('kv_store').update({ value: value }).eq('key', key).eq('updated_at', version).select('updated_at'); });
-      if(up.error){ reportWriteFailure(up.error); return { ok:false, error: up.error }; }
+      if(up.error){ report(up.error); return { ok:false, error: up.error }; }
       /* 0件更新は「他端末が先に更新した(版が変わった)」か「RLSで対象行が見えない/更新できない」のどちらか。
          呼び出し元(saveMergedList)は読み直して再試行するため、ここでは従来どおり競合として返す。 */
       if(!up.data || !up.data.length){ forgetCache(key); return { ok:false, conflict:true }; }
@@ -3791,7 +3796,8 @@ async function loadAuditLog(dateStr){
    失敗として画面に表示する(操作そのものは取り消さない)。 */
 async function appendAuditLog(entry){
   var dateStr = todayStr();
-  var list = await loadAuditLog(dateStr);
+  var held = outboxOwn(dateStr); // 記録を端末にためている間は、履歴もいっしょにためる
+  var list = held ? (held.audit = held.audit||[]) : await loadAuditLog(dateStr);
   if(isUnverified(list)){ reportUnverifiedSave('audit-log:'+dateStr); return false; }
   list.push({
     id: uid(),
@@ -3802,6 +3808,7 @@ async function appendAuditLog(entry){
     before: entry.before===undefined ? null : entry.before,
     after: entry.after===undefined ? null : entry.after
   });
+  if(held) return outboxWrite(outboxName(dateStr), held);
   return persistKey('audit-log:'+dateStr, list);
 }
 function ensureTemplateTasksForDateSync(dateStr){
@@ -6696,9 +6703,12 @@ function freshDay(dateStr){
     if(on && isHolidayOffForStaff(s, dateStr)) on = false;
     attendance[s.id] = on;
   });
-  return { date: dateStr, attendance: attendance, assignments:{}, logs:[] };
+  var fresh = { date: dateStr, attendance: attendance, assignments:{}, logs:[] };
+  return offlineRecordsOn() ? withDayBase(fresh, JSON.stringify(fresh)) : fresh;
 }
 async function fetchDayRaw(dateStr){
+  var held = outboxOwn(dateStr); // まだ送っていない記録があるときは、それを含んだ内容
+  if(held) return withDayBase(JSON.parse(held.local), held.base);
   try{
     var r = await window.storage.get('day:'+dateStr, true);
     return r && r.value ? withDayBase(JSON.parse(r.value), r.value) : null;
@@ -6730,7 +6740,7 @@ async function loadDay(){
     return markUnverified(freshDay(todayStr()));
   }
   if(d && d.date===todayStr()){
-    if(canAutoWrite() && correctHolidayOffAttendance(d)) await saveDay(d);
+    if(canAutoWrite() && correctHolidayOffAttendance(d)) await saveDay(d, { auto:true });
     return d;
   }
   return freshDay(todayStr());
@@ -6753,7 +6763,7 @@ function correctHolidayOffAttendance(day){
   return changed;
 }
 /* 成功で true、失敗で false。失敗時は画面に表示され、保存済みの内容で再同期される。 */
-async function saveDay(day){
+async function saveDay(day, opt){ // opt.auto: 自動の保存(自動休憩など)。通信が切れたときに端末にためない
   if(isUnverified(day)){ reportUnverifiedSave('day:'+day.date); return false; }
   if(day.date===todayStr()){
     state.day = day;
@@ -6762,7 +6772,7 @@ async function saveDay(day){
     state.managerDay = day;
   }
   pendingSaves++;
-  try{ return await saveDayMerged(day); }
+  try{ return await saveDayMerged(day, opt); }
   finally{ pendingSaves--; }
 }
 /* ---------- 1日分のデータ(day:日付)の保存: ほかの端末の変更と項目ごとにまとめる ----------
@@ -6803,18 +6813,35 @@ function dayMergeLogs(b, l, r){
   });
   return out;
 }
-async function saveDayMerged(day){
-  var key = 'day:'+day.date;
+async function saveDayMerged(day, opt){
+  var key = 'day:'+day.date, offline = offlineRecordsOn(), canQueue = outboxCanQueue(day, opt);
+  // 通信エラーのとき: ためられるなら端末にためて true。ためられないときは知らせて false
+  var onNetworkError = function(err){
+    if(canQueue && outboxPut(day)) return true;
+    if(offline) restoreDayToBase(day);
+    window.__onStorageWriteFailure({ kind:'network', key: key, cause: err });
+    return false;
+  };
+  if(canQueue && (outboxOwn(day.date) || navigator.onLine===false)){
+    if(outboxPut(day)){ setTimeout(flushDayOutbox, 0); return true; }
+  }
+  var wait = function(p){ return canQueue ? outboxTimeout(p) : p; };
   for(var attempt=0; attempt<5; attempt++){
     var cur;
-    try{ cur = await window.storage.getVersioned(key); }
-    catch(e){ return await persistKey(key, day); } // 版つきで読めないときは従来どおり
+    try{ cur = await wait(window.storage.getVersioned(key)); }
+    catch(e){
+      if(offline && e && e.kind==='network') return onNetworkError(e);
+      return await persistKey(key, day); // 版つきで読めないときは従来どおり
+    }
     var merged = day;
     if(!cur.missing && cur.value && day.__base){
       try{ merged = dayMerge3(JSON.parse(day.__base), JSON.parse(JSON.stringify(day)), JSON.parse(cur.value)); }catch(e){ merged = day; }
     }
     var json = JSON.stringify(merged);
-    var w = await window.storage.setIfVersion(key, json, cur.missing ? null : cur.version);
+    var w;
+    try{ w = await wait(window.storage.setIfVersion(key, json, cur.missing ? null : cur.version, offline)); }
+    catch(e){ return onNetworkError(e); } // 返事が無い(ためた内容は、もし届いていても二重にならない)
+    if(offline && w.error && w.error.kind==='network') return onNetworkError(w.error);
     if(w.ok){
       if(merged!==day){ // 画面が持っている同じ day にまとめた内容を入れる(参照はそのまま)
         Object.keys(day).forEach(function(k){ if(!(k in merged)) delete day[k]; });
@@ -6828,6 +6855,252 @@ async function saveDayMerged(day){
   }
   return false;
 }
+
+/* ---------- 通信が切れても作業の記録を残す(2026-12-24。端末ごとに「使う」にしたときだけ) ----------
+   作業記録の画面で作業の開始・終了などを保存できなかった(通信エラー・8秒たっても返事が無い)とき、
+   その日の内容(local)と、最後にデータベースと合っていた内容(base)を、この端末の localStorage に残し、保存できたものとして続ける。
+   つながったら、base と local の差だけを最新の内容に入れて送る(dayMerge3。ほかの端末の記録は消さない。同じ物を2回送っても増えない)。
+   ・ためるのは day:日付(作業の開始・終了・休憩・完了・割り当て)と、その操作履歴だけ。たたみ数・ケース数・CSVなどは今までどおり
+   ・ためている間は、この端末では4秒更新の読み直しと、自動休憩・自動退勤をしない(ほかの端末がする。二重の記録を作らない)
+   ・その間にほかの端末が付けた自動休憩・自動の再開・自動退勤とは、送るときに dayReconcileOffline で合わせる
+   ・タブごとに別の名前で残す。前に閉じたタブの分も、次に開いたときに送る */
+var OFFLINE_KEY = 'll-offline-records';
+var OUTBOX_PREFIX = 'll-day-outbox:';
+var OUTBOX_TIMEOUT_MS = 8000;
+var outboxTab = uid();
+var outboxFlushing = false;
+var outboxError = '';      // つながっているのに送れない理由(権限など)
+var dayReadFailed = false; // 直前の4秒更新で、今日の実績を読めなかった
+function offlineRecordsOn(){ try{ return localStorage.getItem(OFFLINE_KEY)==='1'; }catch(e){ return false; } }
+function outboxName(date){ return OUTBOX_PREFIX+date+':'+outboxTab; }
+function outboxRead(name){ try{ var v = JSON.parse(localStorage.getItem(name)||'null'); return (v && v.date && v.local) ? v : null; }catch(e){ return null; } }
+function outboxNames(){
+  var out = [];
+  try{ for(var i=0;i<localStorage.length;i++){ var k = localStorage.key(i); if(k && k.indexOf(OUTBOX_PREFIX)===0) out.push(k); } }catch(e){}
+  return out;
+}
+function outboxOwn(date){ return outboxRead(outboxName(date)); }
+function outboxWrite(name, entry){
+  var raw = JSON.stringify(entry);
+  try{ localStorage.setItem(name, raw); return true; }catch(e){}
+  // 端末の保存領域がいっぱい: 読み直せばよい控え(読み込みの控え)を消して、もう一度だけ試す
+  try{
+    var del = []; for(var i=0;i<localStorage.length;i++){ var k = localStorage.key(i); if(k && k.indexOf('logilink-kvcache:')===0) del.push(k); }
+    del.forEach(function(k2){ localStorage.removeItem(k2); });
+    localStorage.setItem(name, raw); return true;
+  }catch(e2){ return false; }
+}
+/* この保存を端末にためてよいか */
+function outboxCanQueue(day, opt){
+  if(!day || !day.__base || isUnverified(day) || !canAutoWrite()) return false;
+  if(outboxOwn(day.date)) return true; // もうためている日は、続きもためる(順番を守る)
+  return offlineRecordsOn() && !(opt && opt.auto) && day.date===todayStr() && state.role==='input' && !!state.activeStaffId;
+}
+function outboxPut(day){
+  var name = outboxName(day.date), prev = outboxRead(name);
+  window.storage.writeSeq++; // 読み直しの途中なら、古い内容で上書きさせない
+  var ok = outboxWrite(name, { date: day.date, at: prev ? prev.at : new Date().toISOString(), n: (prev ? prev.n : 0)+1,
+    base: prev ? prev.base : day.__base, local: JSON.stringify(day), audit: prev ? (prev.audit||[]) : [] });
+  if(ok){ if(prev) withDayBase(day, prev.base); renderOutboxBar(); }
+  return ok;
+}
+function outboxTimeout(p){
+  return new Promise(function(resolve, reject){
+    var t = setTimeout(function(){ var e = new Error('保存の返事がありません'); e.kind = 'network'; reject(e); }, OUTBOX_TIMEOUT_MS);
+    p.then(function(v){ clearTimeout(t); resolve(v); }, function(e){ clearTimeout(t); reject(e); });
+  });
+}
+/* 保存できなかった(ためてもいない)変更を、画面の内容から外す。残すと、あとの記録といっしょに送られてしまうため。
+   すぐには戻さない: 「前の作業を終える → 次を始める」の途中で戻すと、前の作業がまた作業中になり、終わらせる処理を無限に繰り返す */
+var restoreDayTimer = null;
+function restoreDayToBase(day){
+  clearTimeout(restoreDayTimer);
+  restoreDayTimer = setTimeout(function(){
+    if(outboxOwn(day.date) || !day.__base) return;
+    if(state.taskActionBusy || pendingSaves>0){ restoreDayToBase(day); return; }
+    try{ var b = day.__base; dayReplace(day, JSON.parse(b)); withDayBase(day, b); }catch(e){}
+    if(!isUserBusy() && !isLoginFormInUse()) render();
+  }, 500);
+}
+function dayReplace(day, src){
+  Object.keys(day).forEach(function(k){ if(!(k in src)) delete day[k]; });
+  Object.keys(src).forEach(function(k){ day[k] = src[k]; });
+}
+/* ためた内容(base → local)を最新の内容(remote)に入れたあと、ほかの端末の自動の記録と重なる所を直す。
+   対象は、この端末で記録を変えた人だけ。
+   ・自動休憩: 作業の記録を休憩の前とあとに分ける(休憩の途中で作業を押していたら、休憩はそこまで)
+   ・自動の再開: この端末の記録と重なるので消す(分けた記録が続きになる)
+   ・自動退勤: 作業中のままの記録を、退勤の時刻で終える
+   ・ほかの端末で手で付けた記録: 始まった順に並べ、前の記録を次の開始で終える(作業中は1人1件)
+   ・作業の完了: ほかの人がまだ作業中なら、「最後の1人が抜けた」で付いた印は外す */
+function dayReconcileOffline(base, local, remote, merged){
+  var ms = function(t){ return t ? new Date(t).getTime() : Infinity; }, iso = function(m){ return new Date(m).toISOString(); };
+  var idx = function(d){ var m = {}; ((d && d.logs)||[]).forEach(function(l){ m[l.id] = l; }); return m; };
+  var B = idx(base), L = idx(local), R = idx(remote), touched = {};
+  Object.keys(L).concat(Object.keys(B)).forEach(function(id){ if(!dayEq(L[id], B[id])) touched[(L[id]||B[id]).staffId] = true; });
+  Object.keys(touched).forEach(function(sid){
+    var logs = merged.logs.filter(function(l){ return l.staffId===sid; });
+    var added = logs.filter(function(l){ return !B[l.id] && !L[l.id]; }); // ほかの端末が足した記録
+    var breaks = added.filter(function(l){ return l.taskId==='BREAK'; }).sort(function(a,b){ return ms(a.start)-ms(b.start); });
+    var autos = added.filter(function(l){ return l.taskId!=='BREAK' && l.autoResumed; });
+    var manual = added.filter(function(l){ return l.taskId!=='BREAK' && !l.autoResumed; });
+    var mine = logs.filter(function(l){ return L[l.id]; });
+    // この端末では作業中のままなのに、ほかの端末が自動休憩で終わらせた記録は、作業中に戻してから分ける
+    mine.forEach(function(l){
+      if(L[l.id].end===null && l.end!==null && breaks.some(function(b){ return Math.abs(ms(b.start)-ms(l.end))<60000; })){
+        ['end','quantity','activeSubcat','activeSubcatStart','subTimes','breakSubcat'].forEach(function(k){ if(L[l.id][k]===undefined) delete l[k]; else l[k] = L[l.id][k]; });
+      }
+    });
+    if(!manual.length) logs = logs.filter(function(l){ return autos.indexOf(l)===-1; });
+    breaks.forEach(function(b){
+      var bs = ms(b.start);
+      var cover = logs.filter(function(l){ return l.taskId!=='BREAK' && ms(l.start)<=bs && ms(l.end)>=bs; });
+      if(!cover.length && !manual.length){ logs = logs.filter(function(l){ return l!==b; }); return; } // そのとき作業していなかった
+      logs.forEach(function(l){ if(L[l.id] && !B[l.id] && ms(l.start)>bs && ms(l.start)<ms(b.end)){ b.end = l.start; b.quantity = null; } });
+      var be = ms(b.end);
+      cover.forEach(function(l){
+        if(!L[l.id] || ms(l.end)<=bs) return;
+        var le = ms(l.end), wasOpen = l.end===null, cat = l.activeSubcat;
+        if(be<le){ // 休憩のあとの続き
+          var rest = JSON.parse(JSON.stringify(l));
+          rest.id = l.id+'-r'+bs; rest.start = iso(be); rest.end = wasOpen ? null : l.end; rest.autoResumed = true;
+          delete rest.breakdown;
+          if(l.subTimes) rest.subTimes = {};
+          if(wasOpen && cat) rest.activeSubcatStart = rest.start; else { delete rest.activeSubcat; delete rest.activeSubcatStart; }
+          logs.push(rest);
+        }
+        if(wasOpen && cat && l.activeSubcatStart){
+          l.subTimes = l.subTimes || {};
+          l.subTimes[cat] = (l.subTimes[cat]||0)+Math.max(0, bs-ms(l.activeSubcatStart));
+          l.breakSubcat = cat; l.activeSubcat = null; l.activeSubcatStart = null;
+        }else if(!wasOpen && l.subTimes){ // 終わった内訳の時間から、休憩より後ろの分を引く(いちばん長い内訳から)
+          var top = Object.keys(l.subTimes).sort(function(x,y){ return l.subTimes[y]-l.subTimes[x]; })[0];
+          if(top) l.subTimes[top] = Math.max(0, l.subTimes[top]-(le-bs));
+        }
+        l.end = iso(bs);
+      });
+    });
+    logs.sort(function(a,b){ return ms(a.start)-ms(b.start); });
+    logs.forEach(function(l, i){
+      var next = logs[i+1];
+      if(next && ms(l.end)>ms(next.start) && (l.end===null || added.indexOf(l)!==-1 || added.indexOf(next)!==-1)) endLog(l, ms(next.start));
+    });
+    // 自動退勤
+    var offByOther = base && base.attendance && base.attendance[sid] && remote.attendance && remote.attendance[sid]===false && !(local.attendance && local.attendance[sid]===false);
+    var past = merged.date < todayStr();
+    logs.forEach(function(l){
+      if(l.end!==null || !(offByOther || past)) return;
+      // 切れる前に作業中だった人は、ほかの端末が最後に終わらせた時刻(=自動退勤の時刻)。それ以外は、その人の退勤時間
+      var wasWorking = Object.keys(B).some(function(id){ return B[id].staffId===sid && B[id].end===null; }), closed = 0;
+      Object.keys(R).forEach(function(id){ if(R[id].staffId===sid && R[id].end) closed = Math.max(closed, ms(R[id].end)); });
+      var t = (offByOther && wasWorking && closed) ? closed : staffShiftEndMs(sid, merged, state.shiftSettings);
+      if(t<ms(l.start) && !past){ // 退勤の時刻のあとに始めた作業: 残業として続ける
+        merged.attendance[sid] = true;
+        if(!merged.attendanceManualAt) merged.attendanceManualAt = {};
+        merged.attendanceManualAt[sid] = l.start;
+        return;
+      }
+      endLog(l, Math.max(ms(l.start), Math.min(t, Date.now())));
+    });
+    merged.logs = merged.logs.filter(function(l){ return l.staffId!==sid; }).concat(logs);
+  });
+  function endLog(l, t){
+    if(l.end===null && l.activeSubcat && l.activeSubcatStart){
+      l.subTimes = l.subTimes || {};
+      l.subTimes[l.activeSubcat] = (l.subTimes[l.activeSubcat]||0)+Math.max(0, t-ms(l.activeSubcatStart));
+      l.activeSubcat = null; l.activeSubcatStart = null;
+    }
+    l.end = iso(t);
+  }
+  var tc = merged.taskCompletion || {}, btc = (base && base.taskCompletion)||{}, rtc = (remote && remote.taskCompletion)||{};
+  Object.keys(tc).forEach(function(t){
+    if(dayEq(tc[t], btc[t]) || dayEq(tc[t], rtc[t]) || tc[t].manual) return;
+    if(merged.logs.some(function(l){ return l.taskId===t && l.end===null && l.staffId!==tc[t].by; })){ if(rtc[t]) tc[t] = rtc[t]; else delete tc[t]; }
+  });
+  return merged;
+}
+/* ためた記録を送る。全部送れたら true */
+async function flushDayOutbox(){
+  var names = outboxNames();
+  if(!names.length){ if(document.getElementById('outboxBar')) renderOutboxBar(); return true; }
+  if(outboxFlushing || !canAutoWrite() || !state.appDataLoaded) return false;
+  if(state.taskActionBusy) return false; // 操作の途中。次の回に送る
+  outboxFlushing = true; pendingSaves++;
+  var sent = 0;
+  try{
+    for(var i=0;i<names.length;i++){
+      var done = await flushOutboxEntry(names[i]);
+      if(!done) return false;
+      sent += done;
+    }
+  }catch(e){
+    outboxError = (e && e.kind && e.kind!=='network') ? storageFailureReason(e.kind) : '';
+    if(outboxError) console.error('[LOGI LINK] ためた記録を送れませんでした', e);
+    return false;
+  }finally{
+    outboxFlushing = false; pendingSaves--;
+    renderOutboxBar();
+    if(sent && !outboxNames().length){ showToast('✅ ためていた作業の記録を送りました'); state.forceRenderAfterResync = true; if(!isUserBusy() && !isLoginFormInUse()) render(); }
+  }
+  return true;
+}
+async function flushOutboxEntry(name){
+  var raw = localStorage.getItem(name), e = outboxRead(name);
+  if(!e) return 1;
+  var key = 'day:'+e.date, mergedJson = null;
+  for(var attempt=0; attempt<5 && mergedJson===null; attempt++){
+    var cur = await outboxTimeout(window.storage.getVersioned(key)), local = JSON.parse(e.local), merged = local;
+    if(!cur.missing && cur.value){
+      var base = JSON.parse(e.base), remote = JSON.parse(cur.value);
+      merged = dayReconcileOffline(base, local, remote, JSON.parse(JSON.stringify(dayMerge3(base, local, remote))));
+    }
+    var json = JSON.stringify(merged);
+    var w = await outboxTimeout(window.storage.setIfVersion(key, json, cur.missing ? null : cur.version, true));
+    if(w.ok) mergedJson = json;
+    else if(!w.conflict) throw w.error;
+    else await new Promise(function(res){ setTimeout(res, 100*(attempt+1)); });
+  }
+  if(mergedJson===null) return 0;
+  // 送っている間にこの端末でした操作は、送った内容の上に乗せ直す
+  var rebase = function(json){ return dayMerge3(JSON.parse(e.local), JSON.parse(json), JSON.parse(mergedJson)); };
+  var now = localStorage.getItem(name), own = name===outboxName(e.date);
+  if(now===raw) localStorage.removeItem(name);
+  else { var n = outboxRead(name); if(n) outboxWrite(name, { date: n.date, at: n.at, n: Math.max(1, n.n-e.n), base: mergedJson, local: JSON.stringify(rebase(n.local)), audit: (n.audit||[]).slice((e.audit||[]).length) }); }
+  if(own) [state.day, state.managerDay].forEach(function(d, i2, arr){
+    if(!d || d.date!==e.date || arr.indexOf(d)!==i2) return;
+    dayReplace(d, rebase(JSON.stringify(d))); withDayBase(d, mergedJson);
+  });
+  if(e.audit && e.audit.length){
+    try{
+      var list = await loadAuditLog(e.date);
+      if(!isUnverified(list)){
+        var have = {}; list.forEach(function(x){ have[x.id] = true; });
+        await persistKey('audit-log:'+e.date, list.concat(e.audit.filter(function(x){ return !have[x.id]; })));
+      }
+    }catch(e2){ console.error(e2); }
+  }
+  return 1;
+}
+function renderOutboxBar(){
+  var el = document.getElementById('outboxBar'), names = outboxNames();
+  if(!names.length){ outboxError = ''; if(el) el.remove(); return; }
+  if(!el){
+    el = document.createElement('div'); el.id = 'outboxBar'; el.className = 'outbox-bar no-print'; el.setAttribute('role', 'status');
+    document.body.insertBefore(el, document.body.firstChild); // 画面の一番上(下のボタンに重ねない)
+  }
+  var at = names.map(function(n){ var e = outboxRead(n); return e ? e.at : ''; }).filter(Boolean).sort()[0];
+  var day = at ? new Date(at).toLocaleDateString('sv-SE') : '';
+  var html = outboxError
+    ? '<b>記録をまだ送れていません</b><span>'+esc(outboxError)+'。記録はこの端末に残っています。管理者に知らせてください。</span>'
+    : '<b>通信が切れています。記録はこの端末に残しています</b><span>'+(at ? (day!==todayStr() ? esc(day)+' ' : '')+esc(fmtClock(at))+'から。' : '')+'そのまま作業を記録できます。つながると自動で送ります。この画面は閉じないでください。</span>';
+  if(el.innerHTML!==html) el.innerHTML = html;
+}
+setInterval(function(){ if(outboxNames().length) flushDayOutbox(); }, 6000);
+window.addEventListener('online', function(){ if(outboxNames().length) flushDayOutbox(); });
+document.addEventListener('change', function(ev){
+  if(!ev.target.matches || !ev.target.matches('[data-offline-records]')) return;
+  try{ if(ev.target.checked) localStorage.setItem(OFFLINE_KEY, '1'); else localStorage.removeItem(OFFLINE_KEY); }catch(e){}
+});
 
 /* ---------- 実績管理(作業日ごと・期間指定でのまとめて編集/削除) ----------
    重要: 進行中のログ(end===null、つまりまだ計測が終わっていない実績)は、
@@ -18213,7 +18486,7 @@ function syncViewToUrl(){
   }
   function tryReload(){
     if(!changed || Date.now()-lastTouch < 120000) return;
-    if(state.modal || pendingSaves>0) return;
+    if(state.modal || pendingSaves>0 || outboxNames().length) return;
     var a = document.activeElement;
     if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
     location.reload();
@@ -18884,6 +19157,7 @@ function openNavEditor(){
         return '<label class="nav-editor-row"><input type="checkbox" data-nav-pin="'+esc(k)+'"'+(pins.indexOf(k)!==-1 ? ' checked' : '')+'><span>'+esc(navItemLabel(it))+'</span></label>';
       }).join('');
     }).join('')+
+    (canAutoWrite() ? '<div class="nav-editor-group">この端末の試し</div><label class="nav-editor-row"><input type="checkbox" data-offline-records="1"'+(offlineRecordsOn() ? ' checked' : '')+'><span>通信が切れても作業の記録を残す(つながると自動で送る)</span></label>' : '')+
     '<div class="modal-actions"><button type="button" class="modal-cancel" data-nav-pins-reset="1">はじめに戻す</button><button type="button" class="modal-confirm" data-nav-editor-close="1">閉じる</button></div>'+
   '</div>';
   document.body.appendChild(d);
@@ -25704,6 +25978,7 @@ function isFoldTask(taskId){ return factoryTaskKind(taskId)!==''; }
 function foldHM(iso){ if(!iso) return ''; var d = new Date(iso); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
 async function loadFoldPlanList(kind){
   var plans = null;
+  if(outboxOwn(todayStr())) return []; // 通信が切れている間は計画を選ばずに始める
   try{ plans = await loadKeyJson(FACTORY_FOLD_PLANS_KEY, function(){ return null; }); }catch(e){ plans = null; }
   var list = plans ? (kind==='machine' ? plans.machinePlans : plans.plans) : null;
   return Array.isArray(list) ? list : [];
@@ -26250,7 +26525,7 @@ async function checkAutoBreak(){
     }
   });
   if(changed){
-    await saveDay(day);
+    await saveDay(day, { auto:true });
   }
 }
 /* 配置案の自動確定。管理者が常に画面を見ているわけではないため、空いている人・手待ち作業の人への配置案は
@@ -26445,7 +26720,7 @@ async function checkAutoShift(){
     }
   });
   if(changed){
-    var ok = await saveDay(day);
+    var ok = await saveDay(day, { auto:true });
     if(ok!==false && reEnded.length) await appendAuditLog({ action:'自動退勤(出勤に戻っていたのを直す)', target: reEnded.join('、'), before:'出勤中', after:'退勤' });
   }
 }
@@ -28359,6 +28634,7 @@ async function pollTick(){
   // トップ(ダッシュボード)は30秒に1回だけ。変わったデータだけ読む仕組みなので、変わらなければ通信はわずか
   if(!state.role){ if(Date.now()-(state.gatePollAt||0) < 30000) return; state.gatePollAt = Date.now(); }
   if(pendingSaves>0) return;
+  if(outboxOwn(todayStr()) || (state.day && outboxOwn(state.day.date))) return; // 送っていない記録がある間は読み直さない(flushDayOutbox が送る)
   if(isUserBusy()) return;
   if(typeof document!=='undefined' && document.hidden) return; // 画面が見えていないときは読み直さない(通信量を減らす。見えたらすぐ読み直す)
   pollTickRunning = true;
@@ -28434,7 +28710,9 @@ async function pollTick(){
     if(state.day && state.day.date===todayStr()){
       day = state.day;
       try{
+        dayReadFailed = true;
         var fetchedDay = await fetchDayRaw(todayStr());
+        dayReadFailed = false;
         if(fetchedDay) day = fetchedDay;
         // 起動時に読み込めなかった(未確認の)空データは、「本当に無い」と確認できたら通常の空データにする
         else if(isUnverified(state.day)) day = freshDay(todayStr());
@@ -28459,9 +28737,11 @@ async function pollTick(){
     if(freshAttempts && !isUnverified(freshAttempts)) state.vcImportAttemptsToday = freshAttempts;
     await refreshDailyInstructionsForPoll();
     notifyChanges(oldRoster, oldBacklog, oldDay, state.roster, state.backlog, state.day);
-    await checkAutoBreak();
-    await checkAutoShift();
-    await checkAutoConfirmStaffing();
+    if(!(dayReadFailed && offlineRecordsOn())){ // 通信が切れている間は自動の記録をしない
+      await checkAutoBreak();
+      await checkAutoShift();
+      await checkAutoConfirmStaffing();
+    }
     checkInstructionNotifications();
     var newSnapshot = safeSnapshotForChangeDetection();
     var dataChanged = newSnapshot !== state.lastSnapshotStr;

@@ -12146,6 +12146,7 @@ function clientJanLabelPrint(cl){
   if(noJan.length) showToast('JAN の分からないセットが '+noJan.length+'品番あります(ラベルに入れていません)');
   clientJanLabelDoc('JANラベル_28455_'+cl.name+'_'+from+clientSetFileTag(S), labels, cfg.start, cfg);
 }
+/* 右上の目印の四角(2026-12-24): 28455 の1片は 53.3×25.4mm で、.lb の上はふちから 0.3mm しかない。前は四角がその高さから始まり、印刷が少し上にずれるとはみ出したため、3.5mm 下げて横並びにした(右は 3.2mm 広げても、ふちまで 5mm 以上ある) */
 /* labels = [{ jan, name, mk }] を、紙の start 番目(1〜30。左上から右へ)から印刷する。ずれの直しは cfg の dx・dy */
 function clientJanLabelDoc(title, labels, start, cfg){
   var COLX = [27.3, 84.4, 141.5], TOP = 21.8, PITCH = 25.4, PER = 30;
@@ -12155,13 +12156,13 @@ function clientJanLabelDoc(title, labels, start, cfg){
     return '<div class="pg">'+pg.map(function(l, i){
       if(!l) return '';
       var x = COLX[i % 3] + cfg.dx, y = TOP + Math.floor(i / 3) * PITCH + cfg.dy;
-      var mk = l.mk ? '<div class="mk">'+(l.mk.big ? '<b>'+esc(l.mk.big)+'</b>' : '')+'<i>'+esc(l.mk.tail)+'</i></div>' : '';
+      var mk = l.mk ? '<div class="mk">'+(l.mk.big ? '<b'+(/^計\d{3}|\d{4}/.test(l.mk.big) ? ' class="s"' : '')+'>'+esc(l.mk.big)+'</b>' : '')+'<i>'+esc(l.mk.tail)+'</i></div>' : '';
       return '<div class="lb" style="left:'+x.toFixed(2)+'mm;top:'+y.toFixed(2)+'mm;"><div class="nm'+(mk ? ' nmk' : '')+'"><span>'+esc(l.name)+'</span></div>'+mk+'<div class="bc">'+clientJanLabelSvg(l.jan)+'</div></div>';
     }).join('')+'</div>';
   }).join('');
   var css = '@page{size:A4 portrait;margin:0;} html,body{margin:0;padding:0;} .pg{position:relative;width:210mm;height:297mm;overflow:hidden;page-break-after:always;} .pg:last-child{page-break-after:auto;}'+
     '.lb{position:absolute;width:38.5mm;height:23.5mm;} .nm{font-size:2.2mm;line-height:1.15;height:8.2mm;overflow:hidden;font-family:"Noto Sans JP","Yu Gothic",sans-serif;word-break:break-all;display:flex;flex-direction:column;justify-content:flex-end;} .nm span{display:block;max-height:7.6mm;overflow:hidden;} .nm.nmk{margin-right:13mm;}'+
-    '.mk{position:absolute;right:0;top:0;width:12.4mm;height:8.2mm;box-sizing:border-box;border:0.3mm solid #000;border-radius:1mm;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;font-family:Arial,Helvetica,sans-serif;} .mk b{font-size:3.6mm;white-space:nowrap;} .mk i{font-style:normal;font-weight:700;font-size:2.5mm;letter-spacing:0.2mm;margin-top:0.4mm;} .bc{position:absolute;left:1.9mm;top:8.6mm;width:37.7mm;height:14.8mm;} .bc svg{width:100%;height:100%;display:block;}';
+    '.mk{position:absolute;right:-3.2mm;top:3.5mm;width:15.8mm;height:4.7mm;box-sizing:border-box;border:0.3mm solid #000;border-radius:1mm;display:flex;gap:0.8mm;align-items:center;justify-content:center;line-height:1;white-space:nowrap;font-family:Arial,Helvetica,sans-serif;} .mk b{font-size:3.4mm;} .mk b.s{font-size:2.7mm;} .mk i{font-style:normal;font-weight:700;font-size:2.6mm;} .bc{position:absolute;left:1.9mm;top:8.6mm;width:37.7mm;height:14.8mm;} .bc svg{width:100%;height:100%;display:block;}';
   printHtmlDoc(title, html, css);
 }
 /* ロジザードZERO のセット構成マスタ(インポート 05・ファイルID 2090)の CSV(2026-11-04)。いま選んでいる指示書の完成品ごとに、部品1種 = 1行。

@@ -340,6 +340,8 @@ input,select{font-family:inherit;}
 .vc-select-shortcut-btn:hover{border-color:var(--amber-500);color:var(--amber-600);}
 .vc-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0;border-bottom:1px solid var(--paper-line);padding-bottom:8px;}
 /* スクロールしてもタブを上に残す: 上のメニュー(--topbar-h)の下に管理・設定のタブ(--hubtabs-h)、その下に画面の中のタブ */
+.hub-grp{display:flex;align-items:center;gap:6px;} .hub-grp+.hub-grp{border-left:1px solid var(--paper-line);padding-left:10px;margin-left:4px;} .hub-grp-t{font-size:11px;font-weight:700;color:var(--slate-500);}
+@media (max-width:720px){ .hub-grp{display:contents;} .hub-grp-t{display:none;} }
 .hub-tabs{position:sticky;top:var(--topbar-h,0px);z-index:16;background:var(--paper-100);padding-top:8px;}
 .sticky-tabs{position:sticky;top:calc(var(--topbar-h,0px) + var(--hubtabs-h,0px));z-index:15;background:var(--paper-50,#fff);padding-top:6px;}
 @media print{.hub-tabs,.sticky-tabs{position:static;}}
@@ -1713,7 +1715,6 @@ body.tpick-cam-on .modal-card{ padding-bottom:calc(var(--tpick-cam-h, 280px) + 2
 .tpick-cam-sel{ max-width:170px; font-size:13px; }
 /* 荷主ページ: ほかの管理のページと同じ形にそろえる(2026-10-24) */
 .jr-wrap{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;}
-#chBomPanel{scroll-margin-top:130px;}
 .jr-list{flex:1000 1 420px;min-width:0;}
 .jr-list td .log-stop-btn,.jr-date{white-space:nowrap;}
 .jr-side{flex:1 1 270px;box-sizing:border-box;border:1px solid var(--paper-line);border-radius:12px;padding:14px;}
@@ -10933,7 +10934,8 @@ function bindClientData(){
    ダッシュボード(毎日の作業料・半月の請求見込み)/入荷実績/出荷実績/セット指示書(完成品と構成部品の合計・JAN のバーコード)/料金表(見積書)/請求(請求書の印刷)。
    売上 = 料金表の項目ごとに「何に掛けるか」(入荷のケース数・出荷のピース数など)× 単価(2026-10-24。見積書は作業ごとの料金のため)。
    入荷の行の分け方(JAN 貼り・ケース・ピース)などは仮のルール。荷主の指示に合わせて直す */
-var CLIENT_HUB_TABS = [['dash','ダッシュボード'],['inb','入荷実績'],['ship','出荷実績'],['set','セット指示書'],['slip','送り状'],['rates','料金表(見積書)'],['bill','請求']];
+/* [組の名前, タブ]。2026-12-25: 商品マスタをセット指示書から分けてタブにし、8つのタブを組に分けた */
+var CLIENT_HUB_TABS = [['', [['dash','ダッシュボード']]], ['作業', [['set','セット指示書'],['master','商品マスタ'],['slip','送り状']]], ['実績', [['inb','入荷実績'],['ship','出荷実績']]], ['お金', [['rates','料金表(見積書)'],['bill','請求']]]];
 // 何に掛けるか: [キー, 説明, 日々(1) か 月(0)]
 var CLIENT_FEE_BASIS = [
   ['inbCase','入荷のケース数(区分がケースの行)',1],
@@ -11190,14 +11192,15 @@ function renderClientHub(){
   if(!state.clientDefs){ renderClientData(); return '<div class="mgr-wrap"><div class="panel"><div class="empty-note">読み込み中…</div></div></div>'; }
   var cl = clientCur();
   var tab = state.clientTab || 'dash';
-  var tabs = '<div class="vc-tabs hub-tabs" style="margin:0 0 14px;">'+CLIENT_HUB_TABS.map(function(t){ return '<button type="button" class="vc-tab-btn'+(tab===t[0] ? ' active' : '')+'" data-client-tab="'+t[0]+'">'+t[1]+'</button>'; }).join('')+'</div>';
+  var tabs = '<div class="vc-tabs hub-tabs" style="margin:0 0 14px;">'+CLIENT_HUB_TABS.map(function(g){ return '<div class="hub-grp"'+(g[0] ? ' role="group" aria-label="'+g[0]+'"><span class="hub-grp-t">'+g[0]+'</span>' : '>')+g[1].map(function(t){ return '<button type="button" class="vc-tab-btn'+(tab===t[0] ? ' active' : '')+'" data-client-tab="'+t[0]+'">'+t[1]+'</button>'; }).join('')+'</div>'; }).join('')+'</div>';
   var body;
   if(!cl) body = renderClientData(); // まだ荷主が無い: 登録から
   else if(tab==='dash') body = renderClientDash(cl);
   else if(tab==='bill') body = renderClientBill(cl);
   else if(tab==='rates') body = renderClientRates(cl);
+  else if(tab==='master') body = renderClientSetBom(cl); // 商品マスタ・JANラベルの再出力(2026-12-25 にセット指示書のタブから分けた)
   else if(tab==='slip') body = renderClientSlip(cl); // 送り状(B2クラウド)の CSV(2026-11-17)
-  else if(tab==='set'){ if(c.kind!=='set'){ c.kind = 'set'; c.data = null; c.file = null; c.cols = null; } body = renderClientData()+renderClientSetSheet(cl)+renderClientSetBom(cl); } // 上で指示書を取り込み、下で作り直す
+  else if(tab==='set'){ if(c.kind!=='set'){ c.kind = 'set'; c.data = null; c.file = null; c.cols = null; } body = renderClientData()+renderClientSetSheet(cl); } // 上で指示書を取り込み、下で作り直す
   else { if(c.kind!==tab){ c.kind = tab; c.data = null; c.file = null; c.cols = null; } body = renderClientData(); }
   return '<div class="mgr-wrap client-hub">'+tabs+(cl ? '<div class="ch-row ch-clientbar">'+clientPickerHtml()+'</div>' : '')+body+'</div>';
 }
@@ -11725,7 +11728,7 @@ function clientSetCheckHtml(cl, S){
     '</tbody></table></div>' : '';
   var fixedTxt = fixed.length ? '<div class="ch-note" style="margin-top:6px;">直したセット: '+fixed.map(function(x){ return esc(clientSetShortName(x.name) || x.code)+'(指示書 '+Object.keys(x.orig).map(function(k){ return '×'+formatNum(x.orig[k]); }).join('・')+' → '+Object.keys(x.parts).map(function(k){ return '×'+formatNum(x.parts[k]); }).join('・')+') <button type="button" class="vc-manage-toggle-btn" data-setchk-undo="'+esc(x.code)+'">元に戻す</button>'; }).join(' ・ ')+'</div>' : '';
   var newTxt = nw.length ? '<div class="ch-row" style="margin-top:6px;align-items:center;"><span class="ch-note">初めてのセット '+nw.length+'件(名前の数とも合っているか、名前に数がありません)</span><button type="button" class="ll-btn" data-setchk-addnew="1">この '+nw.length+'件を商品マスタに入れる</button></div>' : '';
-  var masterList = '<div style="margin-top:6px;"><button type="button" class="vc-manage-toggle-btn" id="chBomGo">この荷主の商品マスタ・JANラベルの再出力 ↓</button></div>';
+  var masterList = '<div style="margin-top:6px;"><button type="button" class="vc-manage-toggle-btn" id="chBomGo">この荷主の商品マスタ・JANラベルの再出力を開く</button></div>';
   var col = bad.length ? 'border:2px solid #FDA29B;background:#FEF3F2;' : 'border:1px solid #ABEFC6;background:#F6FEF9;';
   return '<div style="'+col+'border-radius:10px;padding:10px 12px;margin:0 0 10px;">'+head+badTbl+fixedTxt+newTxt+masterList+
     '<div class="pool-hint" style="margin-top:6px;">荷主の指示書の部品の数がときどき違うため、商品マスタ(一度確かめたセット)とセットの名前の数(「×2」「3個セット」「6本」「8P」)で確かめています。直した数は、この取込の指示書・使うもの・センターの札に入ります。</div></div>';
@@ -11782,19 +11785,20 @@ function janReSel(cl, bom){
   return { items: items, total: total, start: R.start, pages: total ? Math.ceil(end / 30) : 0, next: end % 30 + 1 };
 }
 function renderClientSetBom(cl){
-  var bom = clientSetBom(cl.id), R = janReState(cl);
-  if(!bom) return '<div class="panel" id="chBomPanel"><div class="empty-note">商品マスタを読み込み中…</div></div>';
+  // 単品の名前は、セット指示書と同じ月(選んでいる月と前の2か月)の指示書から取る。ロジザードの在庫は、名前が無いときに使う
+  var S = clientSetSel(cl), bom = clientSetBom(cl.id), R = janReState(cl);
+  if(!state.logiStock && !R.stockAsked){ R.stockAsked = true; logiStockLoad().then(function(){ render(); }); } // 読めなくても1回だけ(描き直しを繰り返さない)
+  if(!bom || !S) return '<div class="panel"><div class="empty-note">商品マスタを読み込み中…</div></div>';
   var cells = '', SG = R.singles = janReSingles(cl.id, bom), L = janReList(bom, SG);
   var nCell = function(k, name){ return '<td>'+(clientJan(k) ? '<input type="number" inputmode="numeric" min="0" max="'+JAN_RE_MAX+'" class="jr-n" data-janre-n="'+esc(k)+'" value="'+(R.n[k] || '')+'" placeholder="0" aria-label="'+esc(clientSetShortName(name) || k)+' の枚数">' : '<span class="sk-minor">JAN なし</span>')+'</td>'; };
   for(var i=1; i<=30; i++) cells += '<button type="button" class="jr-cell" data-janre-start="'+i+'">'+i+'</button>';
-  return '<div class="panel" id="chBomPanel"><div class="panel-title">商品マスタ</div>'+
-    clientFoldOpen('setBom', '商品マスタ('+formatNum(L.length)+'件)を開く・JANラベルの再出力')+
+  return '<div class="panel" id="chBomPanel"><div class="panel-title">商品マスタ・JANラベルの再出力</div>'+
     (!L.length ? '<div class="empty-note">まだありません。セットも単品も、指示書を取り込むと自動で入ります。</div>' :
     '<div class="pool-hint" style="margin:0 0 10px;">セットと単品の一覧です(単品の構成部品数は1)。JANラベルを出し直すときは、商品に<b>枚数</b>を入れ、<b>紙のどこから始めるか</b>を選んで印刷します。何種類でもまとめて出せます。</div>'+
     '<div class="jr-wrap"><div class="jr-list">'+
       '<div class="ch-row" style="margin:0 0 8px;gap:8px;">'+[['all','すべて'],['set','セット'],['single','単品']].map(function(x){ return '<button type="button" class="jr-tab" data-janre-kind="'+x[0]+'">'+x[1]+' <span></span></button>'; }).join('')+'</div>'+
       '<label class="ch-field" style="margin:0 0 8px;"><span>探す(名前・JAN・部品の番号)</span><input type="search" id="janReQ" value="'+esc(R.q)+'" autocomplete="off"></label>'+
-      '<div style="overflow:auto;max-height:460px;" data-keep-scroll="setBom"><table class="report-table" style="font-size:13px;"><thead><tr><th>商品</th><th class="num" style="white-space:nowrap;">構成<br>部品数</th><th style="white-space:nowrap;">ラベルの<br>枚数</th><th>構成部品</th><th></th></tr></thead><tbody>'+
+      '<div style="overflow:auto;max-height:max(460px,calc(100vh - 380px));" data-keep-scroll="setBom"><table class="report-table" style="font-size:13px;"><thead><tr><th>商品</th><th class="num" style="white-space:nowrap;">構成<br>部品数</th><th style="white-space:nowrap;">ラベルの<br>枚数</th><th>構成部品</th><th></th></tr></thead><tbody>'+
       L.map(function(x){ var one = x.kind==='single', pcs = Object.keys(x.parts);
         var use = one ? [x.alone ? '単品商品' : '', x.sets ? 'セット '+x.sets+'種の部品' : ''].filter(Boolean).map(function(t){ return '<span class="jr-use">'+t+'</span>'; }).join('<br>') : '<span class="jr-date">入れた日 '+esc(x.at)+'</span>';
         return '<tr data-janre-k="'+x.kind+'" data-janre-row="'+esc(janReNorm([x.name, x.code, pcs.join(' ')].join(' ')))+'"><td>'+esc(clientSetShortName(x.name) || x.code)+'<div class="sk-minor">'+esc(x.code)+'</div></td><td class="num"><b>'+formatNum(x.count)+'</b></td>'+nCell(x.code, x.name)+
@@ -11806,7 +11810,8 @@ function renderClientSetBom(cl){
       '<div class="sk-minor" style="margin:6px 0 10px;"><span class="jr-key used"></span>使用済み <span class="jr-key on"></span>今回印刷</div>'+
       '<div id="janReSum" aria-live="polite"></div>'+
       '<button type="button" class="add-btn" id="janRePrint" style="width:100%;margin-top:8px;">🏷️ 印刷・PDF</button>'+
-      '<button type="button" class="ll-btn" id="janReClear" style="width:100%;margin-top:8px;">枚数を全部消す</button></div></div>')+'</details></div>';
+      '<button type="button" class="ll-btn" id="janReClear" style="width:100%;margin-top:8px;">枚数を全部消す</button>'+
+      '<details style="margin-top:10px;"><summary style="cursor:pointer;font-size:13px;">印刷の設定(ずれの直し)</summary>'+clientJanCfgHtml(false)+'</details></div></div>')+'</div>';
 }
 /* 入力に合わせて、絞り込み・マス目・合計・ボタンだけを直す */
 function janReSync(cl){
@@ -11839,7 +11844,7 @@ function janRePrint(cl){
 }
 function bindClientSetBom(cl){
   var R = janReState(cl), q = document.getElementById('janReQ');
-  var go = document.getElementById('chBomGo'); if(go) go.addEventListener('click', function(){ var P = document.getElementById('chBomPanel'), d = P && P.querySelector('details'); if(d) d.open = true; if(P) P.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+  var go = document.getElementById('chBomGo'); if(go) go.addEventListener('click', function(){ state.clientTab = 'master'; render(); window.scrollTo(0, 0); });
   if(!q) return;
   q.addEventListener('input', function(){ R.q = q.value; janReSync(cl); });
   document.querySelectorAll('[data-janre-kind]').forEach(function(b){ b.addEventListener('click', function(){ R.kind = b.getAttribute('data-janre-kind'); janReSync(cl); }); });
@@ -11934,6 +11939,13 @@ function clientSetSel(cl){
   if(df) label += df==='done' ? '(完了済みだけ)' : '(未完了だけ)';
   return { month: month, data: data, imps: imps, mode: mode, from: from, to: to, T: T, label: label, slips: slips, df: df, P: P, docMonth: mode ? impDoc[mode] : month, otherCount: Object.keys(otherSlips).length, rows: mode ? impRows[mode] : null };
 }
+/* JANラベルの印刷の設定の欄(セット指示書と商品マスタで同じ設定を使う)。withStart = 使い始める位置も出す(商品マスタは、マス目で選ぶので出さない) */
+function clientJanCfgHtml(withStart){
+  var v = clientJanCfg(), num = function(id, label, val, attr){ return '<label class="ch-field"><span>'+label+'</span><input type="number" '+attr+' id="'+id+'" value="'+esc(String(val))+'" style="width:90px;"></label>'; };
+  return '<div class="ch-row" style="margin-top:8px;">'+num('chJanDx', '右へずらす(mm)', v.dx, 'step="0.5"')+num('chJanDy', '下へずらす(mm)', v.dy, 'step="0.5"')+(withStart ? num('chJanStart', '使い始める位置(1〜30)', v.start, 'min="1" max="30"') : '')+
+    '<label class="ch-field" style="flex-direction:row;align-items:center;gap:6px;"><input type="checkbox" id="chJanMark"'+(v.mark ? ' checked' : '')+'><span>右上に入数と JAN 下4桁を大きく出す</span></label>'+
+    '<span class="ch-note">A4・3列×10段(28455)。ずれの直しはこの端末で覚えます。'+(withStart ? '使い始める位置は、使いかけのシートの何枚目からか(左上から右へ数える)' : 'セット指示書のラベルと同じ設定です')+'</span></div>';
+}
 function renderClientSetSheet(cl){
   var c = clientDataState();
   logiStockCheckFresh();
@@ -11988,11 +12000,7 @@ function renderClientSetSheet(cl){
         (cur.allSlips && cur.undone<cur.allSlips ? '<button type="button" class="ll-btn" style="color:var(--slate-500);" data-setimp-done="'+esc(cur.id)+'|0">未完了に戻す</button>' : '')+
         '<span class="ch-note">1伝票ずつは下の「伝票ごとの完了日」で</span></div>' : '')+
       '<details style="margin:0 0 10px;"><summary style="cursor:pointer;font-size:13px;">JANラベルの印刷の設定(ずれの直し・使い始める位置)</summary>'+
-      '<div class="ch-row" style="margin-top:8px;"><label class="ch-field"><span>右へずらす(mm)</span><input type="number" step="0.5" id="chJanDx" value="'+esc(String(clientJanCfg().dx))+'" style="width:90px;"></label>'+
-      '<label class="ch-field"><span>下へずらす(mm)</span><input type="number" step="0.5" id="chJanDy" value="'+esc(String(clientJanCfg().dy))+'" style="width:90px;"></label>'+
-      '<label class="ch-field"><span>使い始める位置(1〜30)</span><input type="number" min="1" max="30" id="chJanStart" value="'+esc(String(clientJanCfg().start))+'" style="width:90px;"></label>'+
-      '<label class="ch-field" style="flex-direction:row;align-items:center;gap:6px;"><input type="checkbox" id="chJanMark"'+(clientJanCfg().mark ? ' checked' : '')+'><span>右上に入数と JAN 下4桁を大きく出す</span></label>'+
-      '<span class="ch-note">A4・3列×10段(28455)。ずれの直しはこの端末で覚えます。使い始める位置は、使いかけのシートの何枚目からか(左上から右へ数える)</span></div></details>'+
+      clientJanCfgHtml(true)+'</details>'+
     '</div>'+
     '<div class="sub-switch" style="margin:0 0 8px;">'+[['order','作業の順(完成品と部品)'],['slips','伝票ごとの完了日('+S.slips.length+')'],['fin','作るもの('+T.fin.length+')'],['parts','使うもの('+T.parts.length+')']].concat(T.hasCenter ? [['dest','出荷先センターごと('+T.dests.length+')']] : []).map(function(x){ return '<button type="button" class="sub-switch-btn'+(view===x[0] ? ' active' : '')+'" data-set-view="'+x[0]+'">'+esc(x[1])+'</button>'; }).join('')+'</div>'+
     (S.otherCount ? '<div class="pool-hint" style="margin:0 0 8px;">この取込のうち <b>'+S.otherCount+'伝票</b> は、ほかの月に完了しているので出していません。そのため、ここでは作る数を直せません(完了日を入れる前の月か、すべて出る月で直してください)。</div>' : '')+
@@ -12358,7 +12366,7 @@ function bindClientHub(){
   });
   bindClientData(); // 荷主の選択・登録(上の行)と、取込のタブ
   if(cl && tab==='slip'){ bindB2Slip(cl); return; }
-  if(!cl || (tab!=='dash' && tab!=='bill' && tab!=='set' && tab!=='rates')) return;
+  if(!cl || (tab!=='dash' && tab!=='bill' && tab!=='set' && tab!=='master' && tab!=='rates')) return;
   var mo = document.getElementById('chMonth');
   if(mo) mo.addEventListener('change', function(){ if(mo.value){ c.month = mo.value; c.data = null; render(); } });
   document.querySelectorAll('[data-bill-per]').forEach(function(el){ el.addEventListener('click', function(){ c.billPer = el.getAttribute('data-bill-per'); render(); }); });
@@ -19331,14 +19339,14 @@ document.addEventListener('click', function(ev){
    モニターには出さない(押す人がいないため)。確認画面が出ている間は、閉じてから出す */
 var WHATS_NEW_KEY = 'll-whats-new-seen';
 var WHATS_NEW = [
+  { id:'2026-12-25b', date:'12月25日', items:[
+    ['荷主ページに「商品マスタ」のタブを作りました', 'JANラベルの再出力もここからできます(前は「セット指示書」の一番下にありました)。タブは「作業」「実績」「お金」の組に分け、並びも変えました。']
+  ]},
   { id:'2026-12-25a', date:'12月25日', items:[
     ['荷主ページの「構成部品マスタ」を「商品マスタ」に変えました', 'セットと単品が1つの一覧に並びます(単品は構成部品数1)。JANラベルの再出力も、今までどおりここからできます。']
   ]},
   { id:'2026-12-24e', date:'12月24日', items:[
-    ['JANラベルの再出力で、単品も出せるようになりました', '荷主ページの「セット指示書」の一番下で「単品」を押すと、セットの部品と単品商品のラベルを、枚数と始める位置を選んで出せます。']
-  ]},
-  { id:'2026-12-24d', date:'12月24日', items:[
-    ['生協ラベルの数を「出荷引当数」の合計にしました', '同じ商品が2つ以上の棚から出るとき、数を二重に数えて、枚数が多く出ることがありました(コープきんき・日生協)。']
+    ['JANラベルの再出力で、単品も出せるようになりました', '荷主ページの「商品マスタ」で「単品」を押すと、セットの部品と単品商品のラベルを、枚数と始める位置を選んで出せます。']
   ]}
 ];
 var whatsNewDone = false; // 印を保存できない端末でも、開いている間に何度も出さない

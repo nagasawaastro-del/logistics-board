@@ -11655,7 +11655,7 @@ function clientSetPerOf(r){
   var p = clientNum(r.partPer); if(p) return p;
   var sq = clientQ(r.setQty); return sq>0 ? clientQ(r.partQty) / sq : clientQ(r.partQty);
 }
-/* セットの構成部品マスタ(荷主ごと。2026-11-30)。kv「client-setbom:荷主ID」= { sets: { セット品番: { name, full(指示書の商品名のまま。ラベルの再出力に使う。2026-12-24), parts: { 部品品番: 1セットの部品数 }, at, by } }, singles: { 品番: { name, alone(単品商品なら 1) } }(ラベルの再出力用の単品の名前) }。
+/* セットの商品マスタ(荷主ごと。2026-11-30)。kv「client-setbom:荷主ID」= { sets: { セット品番: { name, full(指示書の商品名のまま。ラベルの再出力に使う。2026-12-24), parts: { 部品品番: 1セットの部品数 }, at, by } }, singles: { 品番: { name, alone(単品商品なら 1) } }(ラベルの再出力用の単品の名前) }。
    荷主の指示書の部品の数がときどき違う(「×2」なのに 4 など)ため、取込ごとにマスタとセットの名前の数で確かめる */
 function clientSetBomKey(id){ return 'client-setbom:'+id; }
 function clientSetBom(id){ return clientOnce(clientSetBomKey(id), function(){ return { sets: {} }; }); }
@@ -11716,26 +11716,24 @@ function clientSetCheckHtml(cl, S){
   var L = clientSetCheck(S.rows, bom), bad = L.filter(function(x){ return x.kind==='master' || x.kind==='name'; }), nw = L.filter(function(x){ return x.kind==='new'; }), fixed = L.filter(function(x){ return x.fixed; });
   if(!L.length) return '';
   var partsTxt = function(x, parts){ return Object.keys(parts||{}).map(function(k){ return esc(clientSetShortName(x.partNames[k] || k))+' <b>×'+formatNum(parts[k])+'</b>'; }).join('<br>'); };
-  var nM = Object.keys(bom.sets || {}).length;
   var head = '<div style="font-weight:700;margin:0 0 6px;">🔎 部品の数の確かめ <span class="ch-note" style="font-weight:400;">'+
     'マスタと同じ '+L.filter(function(x){ return x.kind==='ok'; }).length+' ・ '+(bad.length ? '<b style="color:#B42318;">違うかもしれない '+bad.length+'</b>' : '違うもの 0')+' ・ 初めて '+nw.length+(fixed.length ? ' ・ 直した '+fixed.length : '')+'</span></div>';
   var badTbl = bad.length ? '<div style="overflow:auto;"><table class="report-table" style="font-size:13px;background:#fff;"><thead><tr><th>セット</th><th>指示書の部品の数</th><th>正しそうな数</th><th>わけ</th><th></th></tr></thead><tbody>'+
     bad.map(function(x){ return '<tr><td><b>'+esc(clientSetShortName(x.name) || x.code)+'</b><div class="sk-minor">'+esc(x.code)+'</div></td><td style="color:#B42318;">'+partsTxt(x, x.parts)+'</td><td>'+partsTxt(x, x.expect)+'</td>'+
-      '<td>'+(x.kind==='master' ? '構成部品マスタと違う' : '名前の数(×'+formatNum(x.nameN)+')と違う')+'</td>'+
+      '<td>'+(x.kind==='master' ? '商品マスタと違う' : '名前の数(×'+formatNum(x.nameN)+')と違う')+'</td>'+
       '<td style="white-space:nowrap;">'+(x.canFix ? '<button type="button" class="ll-btn" data-setchk-fix="'+esc(x.code)+'">正しそうな数に直す</button> ' : '')+'<button type="button" class="ll-btn" style="color:var(--slate-600);" data-setchk-accept="'+esc(x.code)+'">指示書のとおり(マスタも)</button></td></tr>'; }).join('')+
     '</tbody></table></div>' : '';
   var fixedTxt = fixed.length ? '<div class="ch-note" style="margin-top:6px;">直したセット: '+fixed.map(function(x){ return esc(clientSetShortName(x.name) || x.code)+'(指示書 '+Object.keys(x.orig).map(function(k){ return '×'+formatNum(x.orig[k]); }).join('・')+' → '+Object.keys(x.parts).map(function(k){ return '×'+formatNum(x.parts[k]); }).join('・')+') <button type="button" class="vc-manage-toggle-btn" data-setchk-undo="'+esc(x.code)+'">元に戻す</button>'; }).join(' ・ ')+'</div>' : '';
-  var newTxt = nw.length ? '<div class="ch-row" style="margin-top:6px;align-items:center;"><span class="ch-note">初めてのセット '+nw.length+'件(名前の数とも合っているか、名前に数がありません)</span><button type="button" class="ll-btn" data-setchk-addnew="1">この '+nw.length+'件を構成部品マスタに入れる</button></div>' : '';
-  var masterList = '<div style="margin-top:6px;"><button type="button" class="vc-manage-toggle-btn" id="chBomGo">この荷主の構成部品マスタ('+nM+'件)・ラベルの再出力 ↓</button></div>';
+  var newTxt = nw.length ? '<div class="ch-row" style="margin-top:6px;align-items:center;"><span class="ch-note">初めてのセット '+nw.length+'件(名前の数とも合っているか、名前に数がありません)</span><button type="button" class="ll-btn" data-setchk-addnew="1">この '+nw.length+'件を商品マスタに入れる</button></div>' : '';
+  var masterList = '<div style="margin-top:6px;"><button type="button" class="vc-manage-toggle-btn" id="chBomGo">この荷主の商品マスタ・JANラベルの再出力 ↓</button></div>';
   var col = bad.length ? 'border:2px solid #FDA29B;background:#FEF3F2;' : 'border:1px solid #ABEFC6;background:#F6FEF9;';
   return '<div style="'+col+'border-radius:10px;padding:10px 12px;margin:0 0 10px;">'+head+badTbl+fixedTxt+newTxt+masterList+
-    '<div class="pool-hint" style="margin-top:6px;">荷主の指示書の部品の数がときどき違うため、構成部品マスタ(一度確かめたセット)とセットの名前の数(「×2」「3個セット」「6本」「8P」)で確かめています。直した数は、この取込の指示書・使うもの・センターの札に入ります。</div></div>';
+    '<div class="pool-hint" style="margin-top:6px;">荷主の指示書の部品の数がときどき違うため、商品マスタ(一度確かめたセット)とセットの名前の数(「×2」「3個セット」「6本」「8P」)で確かめています。直した数は、この取込の指示書・使うもの・センターの札に入ります。</div></div>';
 }
-/* 構成部品マスタの一覧と、そこからの JAN ラベルの再出力(2026-12-24)。セット・単品ごとに枚数を入れ(切り替えても枚数は残り、混ぜて印刷できる)、紙(A4・3列×10段)の何番目から貼るかをマス目で選ぶ。
+/* 商品マスタの一覧と、そこからの JAN ラベルの再出力(2026-12-24)。2026-12-25 に名前を「商品マスタ」にし、単品も構成部品数1で同じ一覧に並べた。商品ごとに枚数を入れ(絞り込んでも枚数は残る)、紙(A4・3列×10段)の何番目から貼るかをマス目で選ぶ。
    枚数・始める位置はこの画面の中だけ(保存しない。指示書のラベルの「使い始める位置」とは別)。入力のたびに描き直すとカーソルが消えるので、janReSync で見た目だけ直す */
 var JAN_RE_MAX = 999;
-function janReState(cl){ var c = clientDataState(); if(!c.janRe || c.janRe.cl!==cl.id) c.janRe = { cl: cl.id, n: {}, q: '', start: 1, kind: 'set', singles: [] }; return c.janRe; }
-function janReCodes(bom){ var B = (bom && bom.sets) || {}; return Object.keys(B).sort(function(a, b){ var x = B[a].name || a, y = B[b].name || b; return x < y ? -1 : x > y ? 1 : 0; }); }
+function janReState(cl){ var c = clientDataState(); if(!c.janRe || c.janRe.cl!==cl.id) c.janRe = { cl: cl.id, n: {}, q: '', start: 1, kind: 'all', singles: [] }; return c.janRe; }
 function janReNorm(t){ t = String(t||''); try{ t = t.normalize('NFKC'); }catch(e){} return t.toLowerCase(); }
 /* ラベルの商品名: 読み込んである指示書(新しい月から)の名前 → マスタに残した元の名前 → マスタの名前。マスタの name は「 | 」の後ろを省いてあり、元のラベルと変わるため */
 function janReNames(cl){
@@ -11764,6 +11762,13 @@ function janReSingles(clientId, bom, moreRows){
   return Object.keys(by).filter(function(c){ return !sets[c]; }).map(function(c){ var S = by[c]; return { code: c, name: S.a || S.p || (logiStockOf(c) || {}).name || '', alone: S.alone, sets: uses[c] || 0 }; })
     .sort(function(a, b){ var x = a.name || a.code, y = b.name || b.code; return x < y ? -1 : x > y ? 1 : (a.code < b.code ? -1 : 1); });
 }
+/* 商品マスタの一覧(2026-12-25): セットと単品を1つにして、名前の順に並べる。parts = 部品 → 1つに使う数、count = 構成部品数(部品の数の合計)。単品は自分だけの1 */
+function janReList(bom, singles){
+  var B = (bom && bom.sets) || {};
+  return Object.keys(B).map(function(k){ var P = B[k].parts || {}; return { code: k, name: B[k].name || '', kind: 'set', parts: P, count: Object.keys(P).reduce(function(a, c){ return a + (Number(P[c]) || 0); }, 0), at: String(B[k].at || '').slice(0, 10) }; })
+    .concat((singles || []).map(function(x){ var P = {}; P[x.code] = 1; return { code: x.code, name: x.name, kind: 'single', parts: P, count: 1, alone: x.alone, sets: x.sets }; }))
+    .sort(function(a, b){ var x = a.name || a.code, y = b.name || b.code; return x < y ? -1 : x > y ? 1 : (a.code < b.code ? -1 : 1); });
+}
 /* 1つの品番の、名前とラベルに要るもの。セット → 単品の順に探す */
 function janReInfo(cl, bom, code){
   var e = (bom.sets || {})[code]; if(e) return { name: e.name, full: e.full || e.name, comp: Object.keys(e.parts||{}).map(function(k){ return { code: k, per: e.parts[k] }; }) };
@@ -11772,29 +11777,29 @@ function janReInfo(cl, bom, code){
 }
 /* 選んだ分: { items: [{ code, n }], total, start, pages, next(次に使える位置。1 = 新しい紙から) } */
 function janReSel(cl, bom){
-  var R = janReState(cl), items = janReCodes(bom).concat(R.singles.map(function(x){ return x.code; })).filter(function(k){ return R.n[k]>0 && clientJan(k); }).map(function(k){ return { code: k, n: R.n[k] }; });
+  var R = janReState(cl), items = janReList(bom, R.singles).map(function(x){ return x.code; }).filter(function(k){ return R.n[k]>0 && clientJan(k); }).map(function(k){ return { code: k, n: R.n[k] }; });
   var total = items.reduce(function(a, x){ return a + x.n; }, 0), end = R.start - 1 + total;
   return { items: items, total: total, start: R.start, pages: total ? Math.ceil(end / 30) : 0, next: end % 30 + 1 };
 }
 function renderClientSetBom(cl){
   var bom = clientSetBom(cl.id), R = janReState(cl);
-  if(!bom) return '<div class="panel" id="chBomPanel"><div class="empty-note">構成部品マスタを読み込み中…</div></div>';
-  var B = bom.sets || {}, codes = janReCodes(bom), cells = '', SG = R.singles = janReSingles(cl.id, bom);
+  if(!bom) return '<div class="panel" id="chBomPanel"><div class="empty-note">商品マスタを読み込み中…</div></div>';
+  var cells = '', SG = R.singles = janReSingles(cl.id, bom), L = janReList(bom, SG);
   var nCell = function(k, name){ return '<td>'+(clientJan(k) ? '<input type="number" inputmode="numeric" min="0" max="'+JAN_RE_MAX+'" class="jr-n" data-janre-n="'+esc(k)+'" value="'+(R.n[k] || '')+'" placeholder="0" aria-label="'+esc(clientSetShortName(name) || k)+' の枚数">' : '<span class="sk-minor">JAN なし</span>')+'</td>'; };
   for(var i=1; i<=30; i++) cells += '<button type="button" class="jr-cell" data-janre-start="'+i+'">'+i+'</button>';
-  return '<div class="panel" id="chBomPanel"><div class="panel-title">構成部品マスタ・JANラベルの再出力</div>'+
-    clientFoldOpen('setBom', '構成部品マスタ('+codes.length+'件)・単品('+SG.length+'件)を開く')+
-    (!codes.length && !SG.length ? '<div class="empty-note">まだありません。初めてのセットは、指示書を取り込むと自動で入ります。</div>' :
-    '<div class="pool-hint" style="margin:0 0 10px;">「セット」か「単品」を選び、出し直すものに<b>枚数</b>を入れ、<b>紙のどこから始めるか</b>を選んで印刷します。セットと単品を混ぜて、何種類でもまとめて出せます。</div>'+
+  return '<div class="panel" id="chBomPanel"><div class="panel-title">商品マスタ</div>'+
+    clientFoldOpen('setBom', '商品マスタ('+formatNum(L.length)+'件)を開く・JANラベルの再出力')+
+    (!L.length ? '<div class="empty-note">まだありません。セットも単品も、指示書を取り込むと自動で入ります。</div>' :
+    '<div class="pool-hint" style="margin:0 0 10px;">セットと単品の一覧です(単品の構成部品数は1)。JANラベルを出し直すときは、商品に<b>枚数</b>を入れ、<b>紙のどこから始めるか</b>を選んで印刷します。何種類でもまとめて出せます。</div>'+
     '<div class="jr-wrap"><div class="jr-list">'+
-      '<div class="ch-row" style="margin:0 0 8px;gap:8px;">'+[['set','セット'],['single','単品']].map(function(x){ return '<button type="button" class="jr-tab" data-janre-kind="'+x[0]+'">'+x[1]+' <span></span></button>'; }).join('')+'</div>'+
+      '<div class="ch-row" style="margin:0 0 8px;gap:8px;">'+[['all','すべて'],['set','セット'],['single','単品']].map(function(x){ return '<button type="button" class="jr-tab" data-janre-kind="'+x[0]+'">'+x[1]+' <span></span></button>'; }).join('')+'</div>'+
       '<label class="ch-field" style="margin:0 0 8px;"><span>探す(名前・JAN・部品の番号)</span><input type="search" id="janReQ" value="'+esc(R.q)+'" autocomplete="off"></label>'+
-      '<div style="overflow:auto;max-height:460px;" data-keep-scroll="setBom"><table class="report-table" style="font-size:13px;"><thead><tr><th>商品</th><th>部品・使い道</th><th>ラベルの枚数</th><th></th></tr></thead><tbody>'+
-      codes.map(function(k){ var e = B[k];
-        return '<tr data-janre-k="set" data-janre-row="'+esc(janReNorm([e.name, k, Object.keys(e.parts||{}).join(' ')].join(' ')))+'"><td>'+esc(clientSetShortName(e.name) || k)+'<div class="sk-minor">'+esc(k)+'</div></td><td>'+Object.keys(e.parts||{}).map(function(pc){ return esc(pc)+' <b>×'+formatNum(e.parts[pc])+'</b>'; }).join('<br>')+'<div class="sk-minor jr-date">入れた日 '+esc(String(e.at||'').slice(0,10))+'</div></td>'+
-          nCell(k, e.name)+
-          '<td><button type="button" class="log-stop-btn" data-setchk-del="'+esc(k)+'">消す</button></td></tr>'; }).join('')+
-      SG.map(function(x){ return '<tr data-janre-k="single" data-janre-row="'+esc(janReNorm(x.name+' '+x.code))+'"><td>'+esc(clientSetShortName(x.name) || x.code)+'<div class="sk-minor">'+esc(x.code)+'</div></td><td>'+[x.alone ? '単品商品' : '', x.sets ? 'セット '+x.sets+'種の部品' : ''].filter(Boolean).map(function(t){ return '<span class="jr-use">'+t+'</span>'; }).join('<br>')+'</td>'+nCell(x.code, x.name)+'<td></td></tr>'; }).join('')+
+      '<div style="overflow:auto;max-height:460px;" data-keep-scroll="setBom"><table class="report-table" style="font-size:13px;"><thead><tr><th>商品</th><th class="num" style="white-space:nowrap;">構成<br>部品数</th><th style="white-space:nowrap;">ラベルの<br>枚数</th><th>構成部品</th><th></th></tr></thead><tbody>'+
+      L.map(function(x){ var one = x.kind==='single', pcs = Object.keys(x.parts);
+        var use = one ? [x.alone ? '単品商品' : '', x.sets ? 'セット '+x.sets+'種の部品' : ''].filter(Boolean).map(function(t){ return '<span class="jr-use">'+t+'</span>'; }).join('<br>') : '<span class="jr-date">入れた日 '+esc(x.at)+'</span>';
+        return '<tr data-janre-k="'+x.kind+'" data-janre-row="'+esc(janReNorm([x.name, x.code, pcs.join(' ')].join(' ')))+'"><td>'+esc(clientSetShortName(x.name) || x.code)+'<div class="sk-minor">'+esc(x.code)+'</div></td><td class="num"><b>'+formatNum(x.count)+'</b></td>'+nCell(x.code, x.name)+
+          '<td>'+pcs.map(function(pc){ return esc(pc)+' <b>×'+formatNum(x.parts[pc])+'</b>'; }).join('<br>')+'<div class="sk-minor">'+use+'</div></td>'+
+          '<td>'+(one ? '' : '<button type="button" class="log-stop-btn" data-setchk-del="'+esc(x.code)+'">消す</button>')+'</td></tr>'; }).join('')+
       '</tbody></table></div><div class="empty-note" id="janReNone" style="display:none;">見つかりません</div></div>'+
     '<div class="jr-side"><div style="font-weight:700;margin:0 0 4px;">紙のどこから始めますか</div><div class="sk-minor" style="margin:0 0 8px;">使っていない最初のマスを押してください(A4・3列×10段)</div>'+
       '<div class="jr-sheet">'+cells+'</div>'+
@@ -11806,10 +11811,10 @@ function renderClientSetBom(cl){
 /* 入力に合わせて、絞り込み・マス目・合計・ボタンだけを直す */
 function janReSync(cl){
   var bom = clientSetBom(cl.id), pr = document.getElementById('janRePrint'); if(!bom || !pr) return;
-  var R = janReState(cl), X = janReSel(cl, bom), q = janReNorm(R.q).trim().split(/\s+/).filter(Boolean), hit = { set: 0, single: 0 };
-  document.querySelectorAll('[data-janre-row]').forEach(function(tr){ var t = tr.getAttribute('data-janre-row'), k = tr.getAttribute('data-janre-k'), ok = q.every(function(w){ return t.indexOf(w)>=0; }); tr.style.display = ok && k===R.kind ? '' : 'none'; if(ok) hit[k]++; });
+  var R = janReState(cl), X = janReSel(cl, bom), q = janReNorm(R.q).trim().split(/\s+/).filter(Boolean), hit = { all: 0, set: 0, single: 0 };
+  document.querySelectorAll('[data-janre-row]').forEach(function(tr){ var t = tr.getAttribute('data-janre-row'), k = tr.getAttribute('data-janre-k'), ok = q.every(function(w){ return t.indexOf(w)>=0; }); tr.style.display = ok && (R.kind==='all' || k===R.kind) ? '' : 'none'; if(ok){ hit[k]++; hit.all++; } });
   document.querySelectorAll('[data-janre-kind]').forEach(function(b){ var k = b.getAttribute('data-janre-kind'); b.classList.toggle('on', k===R.kind); b.setAttribute('aria-pressed', k===R.kind ? 'true' : 'false'); b.querySelector('span').textContent = formatNum(hit[k])+'件'; });
-  var none = document.getElementById('janReNone'); if(none){ var ot = R.kind==='set' ? 'single' : 'set'; none.style.display = hit[R.kind] ? 'none' : ''; none.textContent = '見つかりません'+(hit[ot] ? '(「'+(ot==='set' ? 'セット' : '単品')+'」に '+formatNum(hit[ot])+'件あります)' : ''); }
+  var none = document.getElementById('janReNone'); if(none){ var ot = R.kind==='set' ? 'single' : 'set'; none.style.display = hit[R.kind] ? 'none' : ''; none.textContent = '見つかりません'+(R.kind!=='all' && hit[ot] ? '(「'+(ot==='set' ? 'セット' : '単品')+'」に '+formatNum(hit[ot])+'件あります)' : ''); }
   document.querySelectorAll('[data-janre-start]').forEach(function(b){
     var i = Number(b.getAttribute('data-janre-start')), used = i<R.start, on = !used && i<=R.start - 1 + X.total;
     b.className = 'jr-cell'+(used ? ' used' : on ? ' on' : '')+(i===R.start ? ' first' : '');
@@ -12546,11 +12551,11 @@ function bindClientHub(){
   }); });
   document.querySelectorAll('[data-setchk-accept]').forEach(function(el){ el.addEventListener('click', async function(){
     var x = chkOf(el.getAttribute('data-setchk-accept')); if(!x) return;
-    if(!await appConfirm('「'+(clientSetShortName(x.name) || x.code)+'」は指示書のとおり('+Object.keys(x.orig).map(function(k){ return '×'+x.orig[k]; }).join('・')+')で作り、構成部品マスタもこの数にします。よろしいですか?')) return;
+    if(!await appConfirm('「'+(clientSetShortName(x.name) || x.code)+'」は指示書のとおり('+Object.keys(x.orig).map(function(k){ return '×'+x.orig[k]; }).join('・')+')で作り、商品マスタもこの数にします。よろしいですか?')) return;
     el.disabled = true;
     if(x.fixed) await setEdit(function(cur, imp){ if(cur.setPerFix) delete cur.setPerFix[imp+'|'+x.code]; }, x.code, '部品の数を指示書のとおりに戻した');
     var ok = await clientSetBomPut(cl.id, [{ code: x.code, name: x.name, full: x.full, parts: x.orig }], '指示書のとおりにしたとき');
-    showToast(ok ? '構成部品マスタを指示書のとおりにしました' : '⚠️ 保存できませんでした'); render();
+    showToast(ok ? '商品マスタを指示書のとおりにしました' : '⚠️ 保存できませんでした'); render();
   }); });
   document.querySelectorAll('[data-setchk-undo]').forEach(function(el){ el.addEventListener('click', async function(){
     var code = el.getAttribute('data-setchk-undo'); el.disabled = true;
@@ -12561,16 +12566,16 @@ function bindClientHub(){
     var nw = clientSetCheck(S.rows, bom).filter(function(x){ return x.kind==='new'; }); if(!nw.length) return;
     el.disabled = true;
     var ok = await clientSetBomPut(cl.id, nw.map(function(x){ return { code: x.code, name: x.name, full: x.full, parts: x.orig }; }), '指示書から(手で)');
-    if(ok) await appendAuditLog({ action:'荷主のセット構成部品マスタに入れた', target: cl.name, before:null, after: nw.length+'件' });
-    showToast(ok ? nw.length+'件を構成部品マスタに入れました' : '⚠️ 保存できませんでした'); render();
+    if(ok) await appendAuditLog({ action:'荷主の商品マスタに入れた', target: cl.name, before:null, after: nw.length+'件' });
+    showToast(ok ? nw.length+'件を商品マスタに入れました' : '⚠️ 保存できませんでした'); render();
   }); });
   document.querySelectorAll('[data-setchk-del]').forEach(function(el){ el.addEventListener('click', async function(){
     var code = el.getAttribute('data-setchk-del'), bom = clientSetBom(cl.id), e = bom && bom.sets && bom.sets[code]; if(!e) return;
-    if(!await appConfirm('構成部品マスタから「'+(clientSetShortName(e.name) || code)+'」を消しますか?(次に取り込んだときは、初めてのセットとして入ります)')) return;
+    if(!await appConfirm('商品マスタから「'+(clientSetShortName(e.name) || code)+'」を消しますか?(次に取り込んだときは、初めてのセットとして入ります)')) return;
     var key = clientSetBomKey(cl.id), r = await tpickKvUpdate(key, function(cur){ cur.sets = cur.sets || {}; delete cur.sets[code]; return cur; });
     if(!r.ok){ showToast('⚠️ 保存できませんでした'); return; }
     (state.cdCache || (state.cdCache = {}))[key] = { v: r.value, saved: true };
-    await appendAuditLog({ action:'荷主のセット構成部品マスタから消した', target: cl.name+' / '+code, before:null, after:null });
+    await appendAuditLog({ action:'荷主の商品マスタから消した', target: cl.name+' / '+code, before:null, after:null });
     render();
   }); });
   var sbd = document.getElementById('chSetBulkDate'); if(sbd) sbd.addEventListener('change', function(){ c.setBulkDate = sbd.value; });
@@ -19326,14 +19331,14 @@ document.addEventListener('click', function(ev){
    モニターには出さない(押す人がいないため)。確認画面が出ている間は、閉じてから出す */
 var WHATS_NEW_KEY = 'll-whats-new-seen';
 var WHATS_NEW = [
+  { id:'2026-12-25a', date:'12月25日', items:[
+    ['荷主ページの「構成部品マスタ」を「商品マスタ」に変えました', 'セットと単品が1つの一覧に並びます(単品は構成部品数1)。JANラベルの再出力も、今までどおりここからできます。']
+  ]},
   { id:'2026-12-24e', date:'12月24日', items:[
     ['JANラベルの再出力で、単品も出せるようになりました', '荷主ページの「セット指示書」の一番下で「単品」を押すと、セットの部品と単品商品のラベルを、枚数と始める位置を選んで出せます。']
   ]},
   { id:'2026-12-24d', date:'12月24日', items:[
     ['生協ラベルの数を「出荷引当数」の合計にしました', '同じ商品が2つ以上の棚から出るとき、数を二重に数えて、枚数が多く出ることがありました(コープきんき・日生協)。']
-  ]},
-  { id:'2026-12-24c', date:'12月24日', items:[
-    ['生協ラベルを直しました', '同じ商品が2つ以上の伝票にあるとき、1つに足してしまい、枚数と入数が違うことがありました。荷主出荷番号ごとに分かれるようになりました(コープきんき・日生協)。']
   ]}
 ];
 var whatsNewDone = false; // 印を保存できない端末でも、開いている間に何度も出さない

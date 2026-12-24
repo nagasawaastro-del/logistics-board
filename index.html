@@ -19185,6 +19185,9 @@ document.addEventListener('click', function(ev){
    モニターには出さない(押す人がいないため)。確認画面が出ている間は、閉じてから出す */
 var WHATS_NEW_KEY = 'll-whats-new-seen';
 var WHATS_NEW = [
+  { id:'2026-12-24c', date:'12月24日', items:[
+    ['生協ラベルを直しました', '同じ商品が2つ以上の伝票にあるとき、1つに足してしまい、枚数と入数が違うことがありました。荷主出荷番号ごとに分かれるようになりました(コープきんき・日生協)。']
+  ]},
   { id:'2026-12-24b', date:'12月24日', items:[
     ['CSVの取り込みを1か所にしました', 'トップの「CSVの取り込み」に、出荷・在庫・VCの出荷指示のCSVをまとめて置けます。今までの画面からも取り込めます。']
   ]},
@@ -22012,6 +22015,10 @@ function coopDestOf(v){
   return coopTxt(v).replace(/[((]\s*自動取込\s*[))]\s*$/,'').trim();
 }
 function coopDestRank(n){ for(var i=0; i<COOP_DESTS.length; i++) if(COOP_DESTS[i][1]===n) return i; return 9; }
+/* 荷主出荷番号の列(2026-12-24): ロジザードの CSV の見出しは「荷主出荷NO」「荷主出荷No」(「荷主出荷番号」だけを探していて、本物の CSV では分かれていなかった) */
+function coopGrpCol(H){ return H.findIndex(function(x){ return /荷主出荷(番号|NO)/i.test(x); }); }
+/* 荷主出荷番号の列が無いファイルのときの知らせ(黙って1つにまとめない) */
+function coopNoGrpHint(){ return '<div class="pool-hint" style="margin:0 0 8px;color:#B54708;"><b>このファイルには荷主出荷番号の列(荷主出荷NO)がありません。</b>伝票ごとに分けられないので、同じ商品・同じ納品先の数を1つに足しています。伝票が2つ以上あるときは、枚数と入数を確かめてください。</div>'; }
 function coopParseOrders(rows){
   var hi = coopHeadRow(rows, function(h){ return h.some(function(x){ return /注文番号|JAN|^商品ID$/.test(x); }); });
   if(hi<0) return { error: '「注文番号」「JAN」「商品ID」のどれかの列が見つかりません' };
@@ -22020,7 +22027,7 @@ function coopParseOrders(rows){
   var cNo = H.findIndex(function(x){ return /注文番号/.test(x); }), cJan = H.findIndex(function(x){ return /JAN/.test(x); });
   var cCode = find(['商品ID','商品コード','品番','アストロ品番','メーカー品番']), cCust = find(['取引先名','得意先名','得意先']);
   var cK = H.findIndex(function(x){ return /^(きんき|近畿).*数/.test(x); }), cH = H.findIndex(function(x){ return /^北陸.*数/.test(x); });
-  var cQ = find(COOP_QTY_COLS), cD = find(COOP_DEST_COLS), cG = H.findIndex(function(x){ return /荷主出荷番号/.test(x); }); // 荷主出荷番号ごとにラベルを分ける(2026-12-15)
+  var cQ = find(COOP_QTY_COLS), cD = find(COOP_DEST_COLS), cG = coopGrpCol(H); // 荷主出荷番号ごとにラベルを分ける(2026-12-15)
   if(cQ<0 && !(cK>=0 && cH>=0)) return { error: '数の列(受注数・発注数・数量 など)が見つかりません。見出し: '+H.filter(Boolean).slice(0, 20).join('・') };
   var out = [];
   rows.slice(hi+1).forEach(function(r){
@@ -22030,7 +22037,7 @@ function coopParseOrders(rows){
     if(cQ>=0) out.push({ no: no, jan: jan, code: code, cust: cust, qty: coopNum(r[cQ]), dest: cD>=0 ? coopDestOf(r[cD]) : '', grp: grp });
     else [['kinki', cK], ['hokuriku', cH]].forEach(function(x){ out.push({ no: no, jan: jan, code: code, cust: cust, qty: coopNum(r[x[1]]), dest: coopDestName(x[0]), grp: grp }); });
   });
-  return { rows: out.filter(function(x){ return x.qty>0; }), hasDest: cD>=0 || (cK>=0 && cH>=0), qtyCol: cQ>=0 ? H[cQ] : 'きんき・北陸の数' };
+  return { rows: out.filter(function(x){ return x.qty>0; }), hasDest: cD>=0 || (cK>=0 && cH>=0), hasGrp: cG>=0, qtyCol: cQ>=0 ? H[cQ] : 'きんき・北陸の数' };
 }
 /* 企画回 2026125 → 26年12月5回(全角) */
 function coopKaiText(k){
@@ -22148,6 +22155,7 @@ function renderCoopLabel(){
         '<button type="button" class="vc-manage-toggle-btn" id="coopDayClear">取り込みをやめる</button>'+
       '</div>'+
       (L.other ? '<div class="pool-hint" style="margin:0 0 6px;">取引先がコープきんきでない行 '+L.other+' は使いません(ほかの生協・取引先の分)。</div>' : '')+
+      (L.lines.length && !D.hasGrp ? coopNoGrpHint() : '')+
       (L.grps>1 ? '<div class="pool-hint" style="margin:0 0 6px;">荷主出荷番号が '+L.grps+' つあるので、荷主出荷番号ごとに分けて数えています(枚数・1箱ずつの数も荷主出荷番号ごと)。</div>' : '')+
       (L.many ? '<div class="pool-hint" style="margin:0 0 6px;color:#B54708;">同じ品番の型が2つ以上の企画回にある行が '+L.many+' あります(新しい企画回の型にしています)。注文番号が違うときは「使う型の企画回」を選んでください。</div>' : '')+
       (L.miss.length ? '<div class="pool-hint" style="margin:0 0 8px;color:#B42318;"><b>型の無い行が '+L.miss.length+' あります(印刷しません)</b>: '+L.miss.slice(0, 10).map(function(o){ return esc((o.no ? '注文番号 '+o.no : o.jan ? 'JAN '+o.jan : o.code)+' ×'+o.qty); }).join('、')+(L.miss.length>10 ? ' …' : '')+'。下の ① で企画商品の Excel を取り込むか、型の品番を確かめてください。</div>' : '')+
@@ -22326,6 +22334,7 @@ function renderNsLabel(){
     (L.other ? '<div class="pool-hint" style="margin:0 0 6px;">取引先が日生協でない行 '+L.other+' は使いません'+(!L.lines.length && !L.miss.length ? '(このファイルの取引先: '+esc(L.custs.slice(0, 12).join('・'))+(L.custs.length>12 ? ' …' : '')+')' : '')+'。</div>' : '')+
     (L.miss.length ? '<div class="pool-hint" style="margin:0 0 8px;color:#B42318;"><b>商品台帳に無い・JAN が無い行が '+L.miss.length+' あります(印刷しません)</b>: '+L.miss.slice(0, 10).map(function(x){ return esc((x.o.code || ('JAN '+x.o.jan))+' ×'+x.o.qty+(x.h ? '(JAN なし)' : '')); }).join('、')+(L.miss.length>10 ? ' …' : '')+'。kintone の商品台帳を確かめてください。</div>' : '')+
     (!L.lines.length && !L.miss.length && L.other ? '<div class="empty-note">このファイルには、日生協の行がありません。</div>' : '')+
+    (L.lines.length && N.src==='csv' && !N.hasGrp ? coopNoGrpHint() : '')+
     (L.grps>1 && N.src!=='plan' ? '<div class="pool-hint" style="margin:0 0 6px;">荷主出荷番号が '+L.grps+' つあるので、荷主出荷番号ごとに分けて数えています(枚数・1箱ずつの数も荷主出荷番号ごと)。</div>' : '')+
     '<div class="pool-hint" style="margin:0 0 6px;">「枚数」は空なら自動(数 ÷ 入数の切り上げ)。数を入れると、その枚数で印刷します。</div>'+
     '<div style="overflow-x:auto;"><table class="report-table"><thead><tr>'+(L.grps>0 && (L.grps>1 || N.src==='plan') ? '<th>'+(N.src==='plan' ? '企画' : '荷主出荷番号')+'</th>' : '')+'<th>品番</th><th>JANコード</th><th>商品名</th><th class="num">入数</th><th class="num">数</th><th class="num">枚数</th><th>1箱ずつの数(ラベルの入数)</th></tr></thead><tbody>'+
@@ -22374,7 +22383,7 @@ function bindNsLabel(){
       var r = rows ? coopParseOrders(rows) : null;
       if(!rows){ var raw = /\.(xlsx|xlsm|xls)$/i.test(file.name) ? null : await clientReadFile(file); r = raw ? coopParseOrders(raw) : { error: '「商品ID」か「JAN」と、数の列のあるシートが見つかりません' }; }
       if(r.error){ N.msg = '⚠️ '+r.error; render(); return; }
-      N.file = file.name; N.rows = r.rows; N.qtyCol = r.qtyCol; N.over = {}; N.msg = ''; N.src = 'csv';
+      N.file = file.name; N.rows = r.rows; N.qtyCol = r.qtyCol; N.hasGrp = r.hasGrp; N.over = {}; N.msg = ''; N.src = 'csv';
     }catch(e){ N.msg = '⚠️ 読めませんでした: '+((e && e.message) || ''); }
     render();
   };
@@ -22441,7 +22450,7 @@ function bindCoopLabel(){
       var r = rows ? coopParseOrders(rows) : coopParseOrders([]);
       if(!rows){ var raw = /\.(xlsx|xlsm|xls)$/i.test(file.name) ? null : await clientReadFile(file); r = raw ? coopParseOrders(raw) : { error: '「注文番号」か「JAN」と、数の列のあるシートが見つかりません' }; }
       if(r.error){ D.msg = '⚠️ '+r.error; render(); return; }
-      D.file = file.name; D.rows = r.rows; D.hasDest = r.hasDest; D.qtyCol = r.qtyCol; D.over = {}; D.msg = '';
+      D.file = file.name; D.rows = r.rows; D.hasDest = r.hasDest; D.hasGrp = r.hasGrp; D.qtyCol = r.qtyCol; D.over = {}; D.msg = '';
     }catch(e){ D.msg = '⚠️ 読めませんでした: '+((e && e.message) || ''); }
     render();
   };

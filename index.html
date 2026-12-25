@@ -11175,6 +11175,8 @@ function clientFeeData(cl, month){
   // セットは完了日で請求するので、作業日が前の月の指示書も読む(前の2か月まで)
   var mPrev = function(m){ var y = Number(m.slice(0,4)), mo = Number(m.slice(5,7)) - 1; if(mo<1){ mo = 12; y--; } return y+'-'+String(mo).padStart(2,'0'); };
   [mPrev(mPrev(months[0])), mPrev(months[0])].concat(months).forEach(function(m){ var d = clientMonthData(cl.id, 'set', m); if(!d){ ok = false; return; } out.set.rows = out.set.rows.concat(clientSetApply(d)); });
+  // 来月の作業日の指示書を先に完了した分も、完了日の月の請求に入れる(2026-12-25)。未完了の分は来月の仕事なので、ここでは数えない
+  var dn = clientMonthData(cl.id, 'set', wsdNextMonth(months[months.length-1])); if(!dn) ok = false; else out.set.rows = out.set.rows.concat(clientSetApply(dn).filter(function(r){ return r.done; }));
   return ok ? out : null;
 }
 /* 荷主を選ぶ・登録する・名前を直す(荷主ページの上と、まだ荷主が無いときの取込) */
@@ -11895,9 +11897,9 @@ function clientSetSel(cl){
   if(!data || !cfg) return null;
   // 月は完了日で絞る(2026-11-02)。この月に完了した伝票と、まだ完了していない伝票を出す。作業日が前の月の指示書も読む(前の2か月まで。請求と同じ)
   var P = clientPeriod(month, cfg.closeDay), inP = function(d){ return d>=P.from && d<=P.to; }, mPrev = function(m){ var y = Number(m.slice(0,4)), mo = Number(m.slice(5,7)) - 1; if(mo<1){ mo = 12; y--; } return y+'-'+String(mo).padStart(2,'0'); };
-  var docs = [[month, data]], m1 = mPrev(month), m2 = mPrev(m1), d1 = clientMonthData(cl.id, 'set', m1), d2 = clientMonthData(cl.id, 'set', m2);
-  if(!d1 || !d2) return null;
-  docs.push([m1, d1], [m2, d2]);
+  var docs = [[month, data]], m1 = mPrev(month), m2 = mPrev(m1), d1 = clientMonthData(cl.id, 'set', m1), d2 = clientMonthData(cl.id, 'set', m2), n1 = wsdNextMonth(month), dn = clientMonthData(cl.id, 'set', n1);
+  if(!d1 || !d2 || !dn) return null;
+  docs.push([m1, d1], [m2, d2], [n1, dn]); // 来月の作業日の指示書を、今月のうちに完了することもある(2026-12-25)
   var impDoc = {}, impRows = {}, imps = [];
   docs.forEach(function(x){
     var rows = clientSetApply(x[1]);
@@ -19348,14 +19350,14 @@ document.addEventListener('click', function(ev){
    モニターには出さない(押す人がいないため)。確認画面が出ている間は、閉じてから出す */
 var WHATS_NEW_KEY = 'll-whats-new-seen';
 var WHATS_NEW = [
+  { id:'2026-12-25d', date:'12月25日', items:[
+    ['来月のセット指示書も、モニターの「セットの残り」に出ます', '作業記録の「セット指示書の完了」でも選べます。今月のうちに完了した分は、今月の請求に入ります。']
+  ]},
   { id:'2026-12-25c', date:'12月25日', items:[
     ['荷主ページの「セット指示書」を整理しました', '指示書を選んだあとは「印刷する」「完了にする」「中身を見る・直す」を押して切り替えます。完了した指示書は折りたたみました。置き換え・ロジザード用のCSV・削除は「そのほか」にあります。']
   ]},
   { id:'2026-12-25b', date:'12月25日', items:[
     ['荷主ページに「商品マスタ」のタブを作りました', 'JANラベルの再出力もここからできます(前は「セット指示書」の一番下にありました)。タブは「作業」「実績」「お金」の組に分け、並びも変えました。']
-  ]},
-  { id:'2026-12-25a', date:'12月25日', items:[
-    ['荷主ページの「構成部品マスタ」を「商品マスタ」に変えました', 'セットと単品が1つの一覧に並びます(単品は構成部品数1)。JANラベルの再出力も、今までどおりここからできます。']
   ]}
 ];
 var whatsNewDone = false; // 印を保存できない端末でも、開いている間に何度も出さない
@@ -25983,8 +25985,8 @@ function bindTaskDoneConfirmModal(m){
   if(no) no.addEventListener('click', function(){ answer(false); });
 }
 /* ---------- セットの残り(モニター用の小さな一覧。2026-12-21) ----------
-   kv「client-set-remain」= { at, client, total, files: [{ file, at, sets, setsAll, items, itemsOpen }] }。
-   セット指示書(1か月で約0.5MB)をモニターが読まなくて済むよう、完了日を入れたとき・取り込んだとき・消したときに、今月と前の月の指示書から作り直して保存する */
+   kv「client-set-remain」= { at, m, client, total, files: [{ file, at, sets, setsAll, items, itemsOpen }] }。
+   セット指示書(1か月で約0.5MB)をモニターが読まなくて済むよう、完了日を入れたとき・取り込んだとき・消したときに、来月・今月・前の月の指示書から作り直して保存する。m = 数えたときの月(月が変わったら、モニターが1回だけ数え直す) */
 var CLIENT_SET_REMAIN_KEY = 'client-set-remain';
 function clientSetRemainCalc(docs){
   var files = [];
@@ -26010,14 +26012,14 @@ function clientSetRemainCalc(docs){
 async function clientSetRemainSave(clName, docs){
   try{
     var R = clientSetRemainCalc(docs);
-    await tpickKvUpdate(CLIENT_SET_REMAIN_KEY, function(){ return { at: new Date().toISOString(), client: clName || '', total: R.total, files: R.files }; });
+    await tpickKvUpdate(CLIENT_SET_REMAIN_KEY, function(){ return { at: new Date().toISOString(), m: todayStr().slice(0,7), client: clName || '', total: R.total, files: R.files }; });
     state.setRemain = { at: Date.now(), v: { client: clName || '', total: R.total, files: R.files } };
   }catch(e){}
 }
-/* 荷主ページで変えたあと: 今月と前の月の指示書(画面が読んでいる物を使い、無ければ読む)から作り直す。known = { key: 保存したばかりの中身 } */
+/* 荷主ページで変えたあと: 来月・今月・前の月の指示書(画面が読んでいる物を使い、無ければ読む)から作り直す。known = { key: 保存したばかりの中身 } */
 async function clientSetRemainRefresh(clId, clName, known){
   try{
-    var mon = todayStr().slice(0,7), keys = [clientDataKey(clId, 'set', mon), clientDataKey(clId, 'set', wsdPrevMonth(mon))], cache = state.cdCache || {}, docs = [];
+    var keys = wsdMonths(todayStr().slice(0,7)).map(function(x){ return clientDataKey(clId, 'set', x); }), cache = state.cdCache || {}, docs = [];
     for(var i=0; i<keys.length; i++){
       var k = keys[i], v = known && known[k] ? known[k] : (cache[k] && !cache[k].loading && cache[k].v) ? cache[k].v : null;
       if(!v){ v = await loadKeyJson(k, function(){ return { rows: [], imports: [] }; }); if(isUnverified(v)) return; }
@@ -26026,12 +26028,24 @@ async function clientSetRemainRefresh(clId, clName, known){
     await clientSetRemainSave(clName, docs);
   }catch(e){}
 }
+/* 残りの一覧が、来月の分を入れる前の物か、前の月に数えた物なら、数え直す(同じ一覧では1回だけ。ふだんは指示書を読まない) */
+var setRemainTried = '';
+async function monSetRemainFix(v){
+  if(!v || !v.at || v.m===todayStr().slice(0,7) || setRemainTried===v.at) return;
+  setRemainTried = v.at;
+  try{
+    var defs = await loadKeyJson(CLIENT_DEFS_KEY, function(){ return null; }); if(!defs || isUnverified(defs)) return;
+    var cl = (defs.clients || []).filter(function(c){ return c.name===v.client; })[0]; if(!cl) return;
+    await clientSetRemainRefresh(cl.id, cl.name);
+    if(state.role==='monitor') render();
+  }catch(e){}
+}
 /* モニター: 5分ごとに読み直す(小さいので通信はわずか) */
 function monSetRemain(){
   var R = state.setRemain;
   if((!R || Date.now() - R.at > 5*60000) && !state.setRemainLoading){
     state.setRemainLoading = true;
-    loadKeyJson(CLIENT_SET_REMAIN_KEY, function(){ return null; }).then(function(v){ state.setRemain = { at: Date.now(), v: (v && !isUnverified(v)) ? v : (R && R.v) || null }; })
+    loadKeyJson(CLIENT_SET_REMAIN_KEY, function(){ return null; }).then(function(v){ state.setRemain = { at: Date.now(), v: (v && !isUnverified(v)) ? v : (R && R.v) || null }; if(v && !isUnverified(v)) monSetRemainFix(v); })
       .catch(function(){ state.setRemain = { at: Date.now(), v: (R && R.v) || null }; }).then(function(){ state.setRemainLoading = false; if(state.role==='monitor') render(); });
   }
   return R ? R.v : null;
@@ -26039,10 +26053,13 @@ function monSetRemain(){
 function monSetFileName(f){ return String(f||'').replace(/\.(xlsx|xlsm|xls|csv)$/i,'').replace(/[（(]?\s*(セット)?作業指示書?\s*[)）]?$/,'').replace(/セット作業指示書?|作業指示書?/g,'').trim(); }
 /* ---------- 作業記録から荷主のセット指示書を完了にする(2026-12-17) ----------
    作業中の作業の名前に荷主のキーワード(請求の設定の「作業名のキーワード」。はじめは「モビイクス」。例: ＶＣ(モビイクス様))があれば「📦 セット指示書の完了」を出す。
-   押すと、その荷主のセット指示書(kv「client-data:荷主ID:set:月」の今月と前の月)を読み、未完了のアイテムがある指示書ファイルを出す。
+   押すと、その荷主のセット指示書(kv「client-data:荷主ID:set:月」の来月・今月・前の月)を読み、未完了のアイテムがある指示書ファイルを出す。
    ファイルを選び、アイテム(セット品番)に印を付けて「完了にする」で doc.setItemDone「取込ID|セット品番」= 今日 を入れる(1つずつでも、まとめてでも)。
    伝票は、中のアイテムが全部済んだら完了になる(clientSetSel)。指示書は大きい(1か月で約0.5MB)ので、ボタンを押したときだけ読む */
 function wsdTaskMatch(t){ var kw = clientLaborKeyword(state.clientBillCfg); return !!(t && t.name && kw && String(t.name).normalize('NFKC').indexOf(kw.normalize('NFKC'))>=0); }
+function wsdNextMonth(m){ var y = Number(m.slice(0,4)), mo = Number(m.slice(5,7)) + 1; if(mo>12){ mo = 1; y++; } return y+'-'+String(mo).padStart(2,'0'); }
+/* 残り・完了で見る指示書の月(作業日の月)。月末に取り込む来月の指示書も入れる(2026-12-25。前は今月と前の月だけで、来月の分が出なかった) */
+function wsdMonths(mon){ return [wsdNextMonth(mon), mon, wsdPrevMonth(mon)]; }
 function wsdPrevMonth(m){ var y = Number(m.slice(0,4)), mo = Number(m.slice(5,7)) - 1; if(mo<1){ mo = 12; y--; } return y+'-'+String(mo).padStart(2,'0'); }
 /* 読んだ指示書から、ファイルごとのアイテムの一覧を作る */
 function wsdBuild(m){
@@ -26076,7 +26093,7 @@ async function openWorkerSetDone(){
     var kw = clientLaborKeyword(state.clientBillCfg), list = (defs && defs.clients) || [];
     var cl = list.filter(function(c){ return String(c.name||'').indexOf(kw)>=0; })[0] || list[0];
     if(!cl) throw new Error('荷主がありません');
-    var mon = todayStr().slice(0,7), months = [mon, wsdPrevMonth(mon)], docs = [];
+    var months = wsdMonths(todayStr().slice(0,7)), docs = [];
     for(var i=0; i<months.length; i++){
       var v = await loadKeyJson(clientDataKey(cl.id, 'set', months[i]), function(){ return { rows: [], imports: [] }; });
       if(isUnverified(v)) throw new Error('セット指示書を読み込めませんでした(通信を確かめてください)');

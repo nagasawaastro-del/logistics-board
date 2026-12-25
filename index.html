@@ -21830,7 +21830,8 @@ function jodLabelCount(r, i, qcol){ var J = state.jodLabel, ov = J && J.over && 
    前に写したときと違うときだけ読んで、ユニリンクの分だけを kv「set-progress」に写す(ふつうは1日に1回、最初に開いた端末だけ)。
    set-progress = { syncedAt, note, rows: { '発注番号|品番': { no, code, name, qty, due, wh, st, memo, made:[{ id, d, n, at }], closed:{ d, kind } } }, skip: { 品番: { name, at } } }
    st = ''(自動)・'wait'(部材待ち)・'wip'(作業中)・'done'(できあがり)。できた数が発注数に届いたら、st に関係なくできあがり。
-   closed = 発注の一覧から消えた物(kind 'in' = 仕入が計上された / 'gone' = 計上は確かめられない(取消など))。90日たったら消す */
+   closed = 終わった物(kind 'in' = 仕入が計上された / 'gone' = 発注の一覧から消えたが、計上は確かめられない(取消など)/ 'hand' = 画面で「計上済みにする」を押した)。90日たったら消す。
+   最近14日の計上は kv「arrival-recent-received」、入庫明細で付けた「入荷済み」の印は kv「arrival-received」(rid = レコード番号)で見る */
 var SET_PROG_KEY = 'set-progress';
 var SET_PROG_STATES = { '':'未着手', wait:'部材待ち', wip:'作業中', done:'できあがり' };
 function spState(){ return state.setProg || (state.setProg = { d: null, at: 0, loading: false, tab: 'open', q: '', st: '', open: '', n: {}, memo: {}, date: {} }); }
@@ -21841,24 +21842,24 @@ function spStateOf(r){
   if(r.st==='done' || (r.qty>0 && spMade(r)>=r.qty)) return 'done';
   return r.st || (spMade(r)>0 ? 'wip' : '');
 }
-/* 発注の写しを新しくする。cur = 今の set-progress、ol = stock-outlook */
-function spMerge(cur, ol){
+/* 発注の写しを新しくする。cur = 今の set-progress、ol = stock-outlook、recent = arrival-recent-received の行 [品番, 発注番号, 仕入日, 数, 倉庫] */
+function spMerge(cur, ol, recent){
   var next = { syncedAt: ol.syncedAt, note: '', rows: {}, skip: cur.skip || {} }, old = cur.rows || {}, seen = {}, recv = {}, today = todayStr();
   (ol.arrivals || []).forEach(function(x){
     if(!spIsUnilink(x.party) || !x.no || !x.code) return;
     var k = x.no+'|'+x.code, due = x.late || x.date;
     if(seen[k]){ seen[k].qty += Number(x.qty)||0; if(due<seen[k].due) seen[k].due = due; return; }
-    seen[k] = { no: x.no, code: x.code, name: x.name || '', qty: Number(x.qty)||0, due: due, wh: x.warehouse || '' };
+    seen[k] = { no: x.no, code: x.code, name: x.name || '', qty: Number(x.qty)||0, due: due, wh: x.warehouse || '', rid: String(x.recordId || '') };
   });
-  (ol.receivedRecent || []).forEach(function(x){ recv[x[1]+'|'+x[0]] = x[2]; });
+  (recent || []).forEach(function(x){ recv[x[1]+'|'+x[0]] = x[2]; });
   // 発注を読めなかった日に、全部が「終わった物」にならないようにする
   if(ol.arrivalNote || !Object.keys(seen).length){ next.rows = old; next.note = '発注を読めなかったため、前の一覧のままです'; return next; }
-  Object.keys(seen).forEach(function(k){ next.rows[k] = Object.assign({ st: '', memo: '', made: [] }, old[k] || {}, seen[k]); delete next.rows[k].closed; });
+  Object.keys(seen).forEach(function(k){ next.rows[k] = Object.assign({ st: '', memo: '', made: [] }, old[k] || {}, seen[k]); if(next.rows[k].closed && next.rows[k].closed.kind!=='hand') delete next.rows[k].closed; });
   var limit = shiftDateStr(today, -90);
   Object.keys(old).forEach(function(k){
     if(next.rows[k]) return;
     var r = Object.assign({}, old[k]);
-    if(!r.closed || (r.closed.kind==='gone' && recv[k])) r.closed = { d: recv[k] || today, kind: recv[k] ? 'in' : 'gone' };
+    if(!r.closed || (r.closed.kind!=='in' && recv[k])) r.closed = { d: recv[k] || today, kind: recv[k] ? 'in' : 'gone' };
     if(r.closed.d >= limit) next.rows[k] = r;
   });
   return next;
@@ -21871,14 +21872,16 @@ function spEnsure(force){
   (async function(){
     var before = JSON.stringify(S.d);
     try{
-      var r = await Promise.all([loadKeyJson(SET_PROG_KEY, function(){ return {}; }), loadKeyJson(STOCK_OUTLOOK_STATUS_KEY, function(){ return null; })]);
+      var r = await Promise.all([loadKeyJson(SET_PROG_KEY, function(){ return {}; }), loadKeyJson(STOCK_OUTLOOK_STATUS_KEY, function(){ return null; }), arrivalReceivedLoad(true)]);
       if(isUnverified(r[0])) throw new Error('load');
       var d = r[0], stt = r[1];
       if(!d.syncedAt || (stt && stt.syncedAt && stt.syncedAt!==d.syncedAt)){
         var ol = await loadKeyJson(STOCK_OUTLOOK_KEY, function(){ return null; });
         if(ol && !isUnverified(ol) && ol.syncedAt && (!d.syncedAt || ol.syncedAt>d.syncedAt)){
-          var w = isReadOnlyAccount() ? null : await tpickKvUpdate(SET_PROG_KEY, function(cur){ return cur.syncedAt && cur.syncedAt>=ol.syncedAt ? false : spMerge(cur, ol); });
-          d = w && w.value ? w.value : spMerge(d, ol); // 保存できない端末でも、見るだけはできる
+          window.storage.forget(ARRIVAL_RECENT_KEY); // 端末が覚えている古い一覧を使わない
+          var rc = await loadKeyJson(ARRIVAL_RECENT_KEY, function(){ return null; }), recent = (rc && !isUnverified(rc) && rc.lines) || [];
+          var w = isReadOnlyAccount() ? null : await tpickKvUpdate(SET_PROG_KEY, function(cur){ return cur.syncedAt && cur.syncedAt>=ol.syncedAt ? false : spMerge(cur, ol, recent); });
+          d = w && w.value ? w.value : spMerge(d, ol, recent); // 保存できない端末でも、見るだけはできる
         }
       }
       S.d = d; S.bad = false;
@@ -21895,8 +21898,9 @@ async function spUpdate(fn){
   return true;
 }
 function spLists(d){
-  var today = todayStr(), week = shiftDateStr(today, 7), mon = today.slice(0,7), skip = d.skip || {};
-  var all = Object.keys(d.rows || {}).map(function(k){ var r = d.rows[k]; return { k: k, r: r, s: spStateOf(r) }; });
+  var today = todayStr(), week = shiftDateStr(today, 7), mon = today.slice(0,7), skip = d.skip || {}, marks = (state.arrivalReceived && state.arrivalReceived.marks) || {};
+  var all = Object.keys(d.rows || {}).map(function(k){ var r = d.rows[k], mk = !r.closed && r.rid && marks[r.rid];
+    if(mk) r = Object.assign({}, r, { closed: { d: String(mk.at || today).slice(0,10), kind: 'mark' } }); return { k: k, r: r, s: spStateOf(r) }; });
   all.sort(function(a, b){ return String(a.r.due).localeCompare(String(b.r.due)) || String(a.r.no).localeCompare(String(b.r.no)) || String(a.r.code).localeCompare(String(b.r.code)); });
   var live = all.filter(function(x){ return !x.r.closed && !skip[x.r.code]; }), open = live.filter(function(x){ return x.s!=='done'; });
   return { open: open, late: open.filter(function(x){ return x.r.due<today; }), week: open.filter(function(x){ return x.r.due>=today && x.r.due<=week; }),
@@ -21922,7 +21926,8 @@ function renderSetProg(){
     return '<div class="vca-card"'+(on ? ' style="border-color:#FDA29B;"' : '')+'><div class="vca-card-label"'+(on ? ' style="color:#B42318;"' : '')+'>'+label+'</div><div class="vca-card-val">'+formatNum(list.length)+'<span style="font-size:13px;font-weight:600;"> 明細</span></div><div class="vca-card-sub">残り '+formatNum(spSum(list))+'個</div></div>';
   };
   var html = head+'<div class="vca-cards">'+card('これから作る物', L.open)+card('納期が過ぎた物', L.late, true)+card('7日以内に納期', L.week)+card('作業中', wip)+'</div>'+
-    '<div class="pool-hint" style="margin:0;">キントーンの取り込み: '+esc(fmtDateTime(d.syncedAt))+(d.note ? ' <b style="color:#B42318;">'+esc(d.note)+'</b>' : '')+'</div></div>';
+    '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><div class="pool-hint" style="margin:0;width:auto;">キントーンの取り込み: <b>'+esc(fmtDateTime(d.syncedAt))+'</b>。このあとに計上した発注は、次に取り込むまで残ります'+(d.note ? ' <b style="color:#B42318;">'+esc(d.note)+'</b>' : '')+'</div>'+
+      (hasManagerSession() ? '<button type="button" class="vc-manage-toggle-btn" id="spSync"'+(S.syncing || ro ? ' disabled' : '')+'>'+(S.syncing ? '取り込み中…' : 'キントーンから今すぐ取り込む')+'</button>' : '<span class="pool-hint" style="margin:0;width:auto;">(管理者でログインすると、ここから今すぐ取り込めます)</span>')+'</div></div>';
   var tab = S.tab, list = L[tab] || L.open;
   if(S.st && (tab==='open' || tab==='late' || tab==='week' || tab==='month')) list = list.filter(function(x){ return S.st==='none' ? !x.s : x.s===S.st; });
   var tabs = '<div class="sub-switch" style="margin:0 0 10px;flex-wrap:wrap;">'+[['open','これから'],['late','遅れ'],['week','7日以内'],['month','今月まで'],['done','できあがり'],['closed','終わった物'],['skip','対象外']].map(function(o){
@@ -21934,7 +21939,7 @@ function renderSetProg(){
     var r = x.r, k = esc(x.k), made = spMade(r), left = spLeft(r), pct = r.qty>0 ? Math.min(100, Math.floor(made*100/r.qty)) : 0, gap = spDays(today, r.due), on = S.open===x.k;
     var s = ' data-sp-s="'+esc(spNorm(r.no+' '+r.code+' '+r.name))+'"';
     var chip = r.closed || x.s==='done' ? '' : gap<0 ? '<span class="hd-chip is-warn" style="max-width:none;">'+(-gap)+'日遅れ</span>' : gap===0 ? '<span class="hd-chip is-warn" style="max-width:none;">今日</span>' : gap<=7 ? '<span class="hd-chip is-acc" style="max-width:none;">あと'+gap+'日</span>' : '';
-    var last = !edit ? (r.closed ? '<td style="white-space:nowrap;">'+esc(todoDateLabel(r.closed.d))+'<div class="sk-minor">'+(r.closed.kind==='in' ? '仕入を計上' : '発注の一覧から消えた')+'</div></td>'
+    var last = !edit ? (r.closed ? '<td style="white-space:nowrap;">'+esc(todoDateLabel(r.closed.d))+'<div class="sk-minor">'+({ 'in':'仕入を計上', hand:'画面で計上済みにした', mark:'入庫明細で入荷済みにした' }[r.closed.kind] || '発注の一覧から消えた')+'</div>'+(r.closed.kind==='hand' ? '<button type="button" class="vc-manage-toggle-btn sp-btn" data-sp-reopen="'+k+'"'+dis+'>一覧に戻す</button>' : '')+'</td>'
         : '<td><button type="button" class="vc-manage-toggle-btn" data-sp-unskip="'+esc(r.code)+'"'+dis+'>対象に戻す</button></td>')
       : '<td><select data-sp-st="'+k+'" aria-label="'+esc(r.code)+'の状態"'+dis+'>'+Object.keys(SET_PROG_STATES).map(function(v){ return '<option value="'+v+'"'+(x.s===v ? ' selected' : '')+'>'+SET_PROG_STATES[v]+'</option>'; }).join('')+'</select></td>'+
         '<td style="white-space:nowrap;"><input type="number" min="1" step="1" inputmode="numeric" class="sp-n" data-sp-n="'+k+'" value="'+esc(S.n[x.k] || '')+'" aria-label="'+esc(r.code)+'の今日できた数"'+dis+'> <button type="button" class="vc-manage-toggle-btn sp-btn" data-sp-add="'+k+'"'+dis+'>入れる</button></td>'+
@@ -21946,7 +21951,7 @@ function renderSetProg(){
       (on && edit ? spDetail(x, s, dis, today) : '');
   }).join('');
   var th = '<th>納期</th><th>品番・商品名</th><th class="num">発注数</th><th class="num">できた数</th><th class="num">残り</th>'+(tab==='closed' ? '<th>終わった日</th>' : tab==='skip' ? '<th></th>' : '<th>状態</th><th>今日できた数</th><th></th>');
-  var hint = tab==='skip' ? '対象外にした品番の発注です。次の発注からも、自動でここに入ります。' : tab==='closed' ? 'キントーンの発注の一覧から消えた物です(90日間)。「発注の一覧から消えた」は、取り消しなど、仕入の計上を確かめられなかった物です。' : tab==='done' ? 'できあがって、まだキントーンで仕入が計上されていない物です。計上されると「終わった物」に移ります。' : '';
+  var hint = tab==='skip' ? '対象外にした品番の発注です。次の発注からも、自動でここに入ります。' : tab==='closed' ? 'キントーンで計上された物と、「計上済みにする」を押した物です(90日間)。「発注の一覧から消えた」は、取り消しなど、仕入の計上を確かめられなかった物です。' : tab==='done' ? 'できあがって、まだキントーンで仕入が計上されていない物です。計上されると「終わった物」に移ります。' : '';
   return html+'<div class="panel"><div class="panel-title">発注の一覧</div>'+tabs+(hint ? '<div class="pool-hint" style="margin:0 0 8px;">'+hint+'</div>' : '')+tools+
     (rows ? '<div style="overflow-x:auto;" data-keep-scroll="setProg"><table class="report-table sp-table"><thead><tr>'+th+'</tr></thead><tbody>'+rows+'</tbody></table></div>' : '')+
     '<div class="hd-empty" id="spNone"'+(rows ? ' style="display:none;"' : '')+'>当てはまる発注はありません</div></div>';
@@ -21958,6 +21963,7 @@ function spDetail(x, s, dis, today){
       '<label class="ch-field"><span>作った日(「入れる」を押したときの日付)</span><input type="date" data-sp-date="'+k+'" max="'+today+'" value="'+esc(S.date[x.k] || today)+'"'+dis+'></label>'+
       '<label class="ch-field" style="flex:1;min-width:220px;"><span>メモ</span><input type="text" data-sp-memo="'+k+'" maxlength="200" value="'+esc(memo)+'" placeholder="例: 袋が 1/10 に届く"'+dis+'></label>'+
       '<button type="button" class="vc-manage-toggle-btn" data-sp-memo-save="'+k+'"'+dis+'>メモを保存</button>'+
+      '<button type="button" class="vc-manage-toggle-btn" data-sp-close="'+k+'"'+dis+'>計上済みにする</button>'+
       '<button type="button" class="vc-manage-toggle-btn" data-sp-skip="'+esc(r.code)+'"'+dis+'>この品番を対象外にする</button></div>'+
     '<div class="sp-hist">'+(hist.length ? '<b>入れた数</b> '+hist.map(function(m){ return '<span class="sp-made">'+esc(todoDateLabel(m.d))+' <b>'+formatNum(m.n)+'</b>個 <button type="button" data-sp-del="'+k+'" data-id="'+esc(m.id)+'" aria-label="'+esc(todoDateLabel(m.d))+'の'+formatNum(m.n)+'個を取り消す"'+dis+'>取り消す</button></span>'; }).join('') : '<span class="sk-minor">できた数はまだ入っていません</span>')+'</div></td></tr>';
 }
@@ -22015,6 +22021,24 @@ function bindSetProg(){
       showToast('取り消しました');
       try{ await appendAuditLog({ action:'セット生産: できた数を取り消す', target: r.no+' '+r.code, before: m.d+' '+m.n+'個', after: null }); }catch(e){}
     }
+    render();
+  });
+  var sy = document.getElementById('spSync'); if(sy) sy.addEventListener('click', async function(){
+    if(S.syncing) return; S.syncing = true; render();
+    var r = await runStockOutlookSync();
+    S.syncing = false; showToast(r.ok ? '✅ キントーンから取り込みました' : r.msg);
+    if(r.ok){ [STOCK_OUTLOOK_STATUS_KEY, ARRIVAL_RECENT_KEY].forEach(function(k){ window.storage.forget(k); }); S.shown = false; spEnsure(true); }
+    render();
+  });
+  each('[data-sp-close]', 'click', async function(el){
+    var k = el.getAttribute('data-sp-close'), r = S.d.rows[k]; if(!r) return;
+    if(!await appConfirm(r.code+'(発注 '+r.no+')を計上済みにしますか?(「終わった物」に移ります。そこから戻せます。キントーンの伝票は変わりません)')) return;
+    if(await spUpdate(function(cur){ var c = cur.rows[k]; if(!c) return false; c.closed = { d: todayStr(), kind: 'hand' }; })){ S.open = ''; showToast(r.code+' を「終わった物」に移しました'); }
+    render();
+  });
+  each('[data-sp-reopen]', 'click', async function(el){
+    var k = el.getAttribute('data-sp-reopen'); el.disabled = true;
+    if(await spUpdate(function(cur){ var c = cur.rows[k]; if(!c) return false; delete c.closed; })) showToast('一覧に戻しました');
     render();
   });
   var setSkip = async function(code, on){

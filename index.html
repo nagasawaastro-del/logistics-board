@@ -1734,7 +1734,7 @@ body.tpick-cam-on .modal-card{ padding-bottom:calc(var(--tpick-cam-h, 280px) + 2
 .client-hub .ch-field>span{font-size:12px;color:var(--slate-500);}
 .client-hub input[type=month],.client-hub input[type=date],.client-hub input[type=number],.client-hub input[type=text],.client-hub select,.client-hub textarea{border:1px solid var(--paper-line);border-radius:8px;padding:7px 9px;font-size:14px;font-family:inherit;}
 .client-hub .report-table input,.client-hub .report-table select{padding:4px 6px;font-size:13px;}
-.sp-table td{vertical-align:middle;} .sp-table th{white-space:nowrap;} .sp-table th.num{text-align:right;} .sp-item{min-width:220px;} .sp-memo{font-size:12px;color:#B54708;overflow-wrap:anywhere;} html[data-app-theme="dark"] .sp-memo{color:#FDB022;} .client-hub .sp-table input.sp-n{width:76px;min-height:38px;text-align:right;font-size:16px;} .client-hub .sp-table select{min-height:38px;} .sp-btn{margin-right:0;white-space:nowrap;}
+.sp-table td{vertical-align:middle;} .sp-table th{white-space:nowrap;} .sp-table th.num{text-align:right;} .sp-item{min-width:220px;} .sp-memo{font-size:12px;color:#B54708;overflow-wrap:anywhere;} html[data-app-theme="dark"] .sp-memo{color:#FDB022;} .client-hub .sp-table input.sp-n{width:76px;min-height:38px;text-align:right;font-size:16px;} .client-hub .sp-table select{min-height:38px;} .sp-bar{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin:0 0 10px;font-size:14px;} .client-hub .sp-table input.sp-chk{width:22px;height:22px;} .sp-btn{margin-right:0;white-space:nowrap;}
 @media (max-width:720px){ .sp-table,.sp-table tbody{display:block;} .sp-table thead{display:none;} .sp-table tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:10px 0;border-bottom:1px solid var(--paper-line);} .sp-table td,html:not([data-app-theme="dark"]) .sp-table td{border-bottom:0;padding:0;} .sp-table td.sp-item{flex:1 1 65%;min-width:0;} .sp-table td[data-l]::before{content:attr(data-l) ' ';font-size:12px;color:var(--slate-500);} .sp-table .hbar{display:none;} .sp-table td.num .sk-minor{display:inline;margin-left:4px;} .sp-table .sp-detail{padding:10px;background:var(--paper-100);} .sp-table .sp-detail td{flex:1 1 100%;} }
 .sp-detail td{background:var(--paper-100);} .sp-hist{font-size:13px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;} .sp-made{border:1px solid var(--paper-line);border-radius:8px;padding:4px 8px;background:var(--paper-50);} .sp-made button{border:0;background:none;color:#B42318;font-size:12px;text-decoration:underline;cursor:pointer;min-height:28px;} html[data-app-theme="dark"] .sp-made button{color:#FDA29B;}
 .client-hub .ch-period{font-size:14px;font-weight:700;padding-bottom:9px;}
@@ -19356,14 +19356,14 @@ document.addEventListener('click', function(ev){
    モニターには出さない(押す人がいないため)。確認画面が出ている間は、閉じてから出す */
 var WHATS_NEW_KEY = 'll-whats-new-seen';
 var WHATS_NEW = [
+  { id:'2026-12-25f', date:'12月25日', items:[
+    ['「セット生産の進捗」から、部品を出荷集計表へ送れます', '発注伝票に☑を付けて「☑の部品を出荷集計表へ」を押します。高屋の棚にある分は高屋へ、足りない分は丹南の集計表へ入ります。']
+  ]},
   { id:'2026-12-25e', date:'12月25日', items:[
     ['「セット生産の進捗」のページを作りました', 'キントーンの発注伝票のうち、ユニリンクの分を納期の順に見られます。作った数を入れると残りが減ります。メニューの「ほかの画面」→ 事務所 にあります。']
   ]},
   { id:'2026-12-25d', date:'12月25日', items:[
     ['来月のセット指示書も、モニターの「セットの残り」に出ます', '作業記録の「セット指示書の完了」でも選べます。今月のうちに完了した分は、今月の請求に入ります。']
-  ]},
-  { id:'2026-12-25c', date:'12月25日', items:[
-    ['荷主ページの「セット指示書」を整理しました', '指示書を選んだあとは「印刷する」「完了にする」「中身を見る・直す」を押して切り替えます。完了した指示書は折りたたみました。置き換え・ロジザード用のCSV・削除は「そのほか」にあります。']
   ]}
 ];
 var whatsNewDone = false; // 印を保存できない端末でも、開いている間に何度も出さない
@@ -21872,7 +21872,7 @@ function spEnsure(force){
   (async function(){
     var before = JSON.stringify(S.d);
     try{
-      var r = await Promise.all([loadKeyJson(SET_PROG_KEY, function(){ return {}; }), loadKeyJson(STOCK_OUTLOOK_STATUS_KEY, function(){ return null; }), arrivalReceivedLoad(true)]);
+      var r = await Promise.all([loadKeyJson(SET_PROG_KEY, function(){ return {}; }), loadKeyJson(STOCK_OUTLOOK_STATUS_KEY, function(){ return null; }), arrivalReceivedLoad(true), loadKeyJson(ARRIVAL_PARTS_KEY, function(){ return null; })]);
       if(isUnverified(r[0])) throw new Error('load');
       var d = r[0], stt = r[1];
       if(!d.syncedAt || (stt && stt.syncedAt && stt.syncedAt!==d.syncedAt)){
@@ -21884,6 +21884,8 @@ function spEnsure(force){
           d = w && w.value ? w.value : spMerge(d, ol, recent); // 保存できない端末でも、見るだけはできる
         }
       }
+      var pOld = JSON.stringify(S.parts); if(!isUnverified(r[3])) S.parts = r[3];
+      if(JSON.stringify(S.parts)!==pOld) before = '';
       S.d = d; S.bad = false;
     }catch(e){ S.bad = true; }
     S.loading = false; S.at = Date.now();
@@ -21907,6 +21909,80 @@ function spLists(d){
     month: open.filter(function(x){ return String(x.r.due).slice(0,7)<=mon; }), done: live.filter(function(x){ return x.s==='done'; }),
     closed: all.filter(function(x){ return x.r.closed && !skip[x.r.code]; }).sort(function(a, b){ return String(b.r.closed.d).localeCompare(String(a.r.closed.d)); }),
     skip: all.filter(function(x){ return !x.r.closed && skip[x.r.code]; }) };
+}
+/* ---------- 部品を出荷集計表へ(2026-12-25) ----------
+   発注書のマイナスの行(セットを作るのに使う部品)を、選んだ発注書の分だけ出荷集計表(この端末の入力中の表)に足す。
+   高屋の棚にある分は高屋へ、足りない分は丹南へ。在庫 = ロジザードの在庫から引当を引いた数(出荷集計表に出る区画だけ。SET などは数えない)。
+   部品は kv「arrival-parts」= { syncedAt, orders: { 発注番号: [[品番, 商品名, 使う数, 倉庫コード]] } }(kintone の取り込みのときに作る) */
+var ARRIVAL_PARTS_KEY = 'arrival-parts';
+var SP_PART_NOTE = 'セット部品 発注';
+function spParts(no){ var P = spState().parts; return (P && P.orders && P.orders[no]) || []; }
+function spShelfFree(products, code, siteKey){
+  var P = products && products[code], n = 0;
+  if(P) SHUKEI_SITES[siteKey].zones.forEach(function(z){ var b = (P.blocks || {})[z]; if(b) Object.keys(b.locQty || {}).forEach(function(l){ n += Math.max(0, (Number(b.locQty[l])||0) - (Number((b.locAlloc || {})[l])||0)); }); });
+  return n;
+}
+/* nos = 発注番号(先に当てる順)、products = ロジザードの在庫、drafts = { takaya, tannan }(今の入力中の表)。
+   前に送ったセット部品の行の分は、もう使う在庫として引いておく */
+function spPartsPlan(nos, products, drafts){
+  var free = { takaya: {}, tannan: {} }, have = {}, out = { takaya: [], tannan: [], short: [], dup: 0, none: [] };
+  var left = function(site, code){ if(free[site][code]===undefined) free[site][code] = spShelfFree(products, code, site); return Math.max(0, free[site][code]); };
+  Object.keys(free).forEach(function(site){ ((drafts[site] && drafts[site].rows) || []).forEach(function(r){
+    var note = String(r.note || ''); if(note.indexOf(SP_PART_NOTE)!==0) return;
+    left(site, r.code); free[site][r.code] -= Number(r.qty)||0; have[note.slice(SP_PART_NOTE.length).split(' ')[0]+'|'+r.code] = true;
+  }); });
+  nos.forEach(function(no){
+    var parts = spParts(no); if(!parts.length){ out.none.push(no); return; }
+    parts.forEach(function(p){
+      var code = p[0], need = p[2]; if(have[no+'|'+code]){ out.dup++; return; }
+      var a = Math.min(need, left('takaya', code)), b = need - a, tn = left('tannan', code), note = SP_PART_NOTE+no;
+      if(a>0){ free.takaya[code] -= a; out.takaya.push({ code: code, name: p[1], qty: a, note: note }); }
+      if(b>0){
+        var lack = Math.max(0, b - tn); free.tannan[code] -= b;
+        out.tannan.push({ code: code, name: p[1], qty: b, note: note+(lack ? ' 在庫不足'+lack : '') });
+        if(lack) out.short.push({ no: no, code: code, qty: lack });
+      }
+    });
+  });
+  return out;
+}
+async function spSendParts(){
+  var S = spState(), nos = Object.keys(S.sel || {}); if(S.busy || !nos.length) return;
+  S.busy = true;
+  try{
+    var lz = await loadKeyJson(SHUKEI_KEYS.logizard, function(){ return null; });
+    if(!lz || isUnverified(lz) || !lz.products){ await appAlert('ロジザードの在庫を読めませんでした。在庫を取り込んでから、もう一度押してください'); return; }
+    var due = {}, sentAt = {}; Object.keys(S.d.rows).forEach(function(k){ var r = S.d.rows[k]; if(!due[r.no] || r.due<due[r.no]) due[r.no] = r.due; if(r.sent) sentAt[r.no] = r.sent; });
+    nos.sort(function(a, b){ return String(due[a]).localeCompare(String(due[b])) || a.localeCompare(b); });
+    var drafts = { takaya: loadShukeiDraft('takaya'), tannan: loadShukeiDraft('tannan') }, R = spPartsPlan(nos, lz.products, drafts);
+    if(!R.takaya.length && !R.tannan.length){ await appAlert(R.dup ? '選んだ発注の部品は、もう出荷集計表に入っています' : '選んだ発注には、部品(マイナスの行)がありません'); return; }
+    var again = nos.filter(function(no){ return sentAt[no]; }), few = function(a){ return a.slice(0, 8).join('・')+(a.length>8 ? ' ほか'+(a.length-8)+'件' : ''); };
+    var msg = '選んだ '+nos.length+'伝票の部品を、出荷集計表に追加します。\n・高屋: '+R.takaya.length+'行\n・丹南(高屋に無い・足りない分): '+R.tannan.length+'行'+
+      (R.short.length ? '\n\n⚠️ 丹南にも足りない部品: '+few(R.short.map(function(x){ return x.code+'(あと'+formatNum(x.qty)+')'; }))+'\n丹南の行の備考に「在庫不足」と入れます。' : '')+
+      (R.none.length ? '\n\n部品の無い伝票: '+few(R.none) : '')+(R.dup ? '\n\nもう入っている '+R.dup+'品番は足しません。' : '')+
+      (again.length ? '\n\n⚠️ 前にも送った伝票です: '+few(again.map(function(no){ return no+'('+todoDateLabel(sentAt[no])+')'; })) : '')+
+      '\n\n在庫は '+fmtDateTime(lz.uploadedAt)+' 取込のロジザード。よろしいですか?';
+    if(!await appConfirm(msg)) return;
+    var sites = ['takaya', 'tannan'].filter(function(k){ return R[k].length; });
+    sites.forEach(function(k){
+      var dr = loadShukeiDraft(k);
+      R[k].forEach(function(x){ dr.rows.push({ vc:'', code: x.code, qty: String(x.qty), note: x.note }); });
+      saveShukeiDraft(k, { requester: dr.requester, rows: dr.rows });
+    });
+    state.shukeiDraft = null;
+    var done = {}; nos.forEach(function(no){ if(R.none.indexOf(no)===-1) done[no] = true; });
+    if(!isReadOnlyAccount()) await spUpdate(function(cur){ Object.keys(cur.rows).forEach(function(k){ if(done[cur.rows[k].no]) cur.rows[k].sent = todayStr(); }); });
+    S.sel = {}; S.sentMsg = { sites: sites, n: { takaya: R.takaya.length, tannan: R.tannan.length }, short: R.short.length };
+    showToast('出荷集計表に部品を追加しました');
+  }finally{ S.busy = false; render(); }
+}
+function spPartsBar(ed){
+  var S = spState(), nos = Object.keys(S.sel || {}), n = nos.reduce(function(a, no){ return a + spParts(no).length; }, 0), M = S.sentMsg;
+  if(!ed) return '';
+  return '<div class="sp-bar"><button type="button" class="add-btn" id="spSend"'+(n ? '' : ' disabled')+'>🧾 ☑の部品を出荷集計表へ('+nos.length+'伝票・'+n+'行)</button>'+
+    (nos.length ? '<button type="button" class="vc-manage-toggle-btn" id="spSelClear">選択を外す</button>' : '')+
+    '<span class="pool-hint" style="margin:0;width:auto;">'+(S.parts && S.parts.syncedAt ? '高屋の棚にある分は高屋へ、足りない分は丹南の集計表へ入れます' : '部品は、次にキントーンから取り込むと選べるようになります')+'</span></div>'+
+    (M ? '<div class="sp-bar">✅ 部品を追加しました'+M.sites.map(function(k){ return '<button type="button" class="vc-manage-toggle-btn" data-sp-go="'+k+'">🧾 '+SHUKEI_SITES[k].name+'の出荷集計表を開く('+M.n[k]+'行)</button>'; }).join('')+(M.short ? '<b style="color:#B42318;">在庫が足りない部品 '+M.short+'件</b>' : '')+'</div>' : '');
 }
 function spNorm(s){ return String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g, ''); }
 function spSum(list){ return list.reduce(function(a, x){ return a + spLeft(x.r); }, 0); }
@@ -21944,28 +22020,30 @@ function renderSetProg(){
       : '<td><select data-sp-st="'+k+'" aria-label="'+esc(r.code)+'の状態"'+dis+'>'+Object.keys(SET_PROG_STATES).map(function(v){ return '<option value="'+v+'"'+(x.s===v ? ' selected' : '')+'>'+SET_PROG_STATES[v]+'</option>'; }).join('')+'</select></td>'+
         '<td style="white-space:nowrap;"><input type="number" min="1" step="1" inputmode="numeric" class="sp-n" data-sp-n="'+k+'" value="'+esc(S.n[x.k] || '')+'" aria-label="'+esc(r.code)+'の今日できた数"'+dis+'> <button type="button" class="vc-manage-toggle-btn sp-btn" data-sp-add="'+k+'"'+dis+'>入れる</button></td>'+
         '<td><button type="button" class="vc-manage-toggle-btn sp-btn" data-sp-open="'+k+'" aria-expanded="'+(on ? 'true' : 'false')+'">'+(on ? '閉じる' : 'くわしく')+'</button></td>';
-    return '<tr'+s+'><td style="white-space:nowrap;"><b>'+esc(todoDateLabel(r.due))+'</b>'+(chip ? '<div style="margin-top:2px;">'+chip+'</div>' : '')+'</td>'+
-      '<td class="sp-item"><b>'+esc(r.code)+'</b> <span class="sk-minor">発注 '+esc(r.no)+'</span><div>'+esc(r.name)+'</div>'+(r.memo ? '<div class="sp-memo">📝 '+todoTextHtml(r.memo)+'</div>' : '')+'</td>'+
+    var np = spParts(r.no).length;
+    return '<tr'+s+'>'+(edit ? '<td><input type="checkbox" class="sp-chk" data-sp-sel="'+esc(r.no)+'" aria-label="発注'+esc(r.no)+'の部品を選ぶ"'+(S.sel && S.sel[r.no] ? ' checked' : '')+(np ? '' : ' disabled title="部品(マイナスの行)がありません"')+'></td>' : '')+'<td style="white-space:nowrap;"><b>'+esc(todoDateLabel(r.due))+'</b>'+(chip ? '<div style="margin-top:2px;">'+chip+'</div>' : '')+'</td>'+
+      '<td class="sp-item"><b>'+esc(r.code)+'</b> <span class="sk-minor">発注 '+esc(r.no)+'</span><div>'+esc(r.name)+'</div>'+(np || r.sent ? '<div class="sk-minor">'+(np ? '部品 '+np+'品番' : '')+(r.sent ? ' ・ '+esc(todoDateLabel(r.sent))+' に集計表へ送った' : '')+'</div>' : '')+(r.memo ? '<div class="sp-memo">📝 '+todoTextHtml(r.memo)+'</div>' : '')+'</td>'+
       '<td class="num" data-l="発注">'+formatNum(r.qty)+'</td><td class="num" data-l="できた">'+formatNum(made)+'</td>'+
       '<td class="num" data-l="残り"><b>'+formatNum(left)+'</b><div class="hbar" style="width:70px;"><i style="width:'+pct+'%;"></i></div><div class="sk-minor">'+pct+'%</div></td>'+last+'</tr>'+
       (on && edit ? spDetail(x, s, dis, today) : '');
   }).join('');
-  var th = '<th>納期</th><th>品番・商品名</th><th class="num">発注数</th><th class="num">できた数</th><th class="num">残り</th>'+(tab==='closed' ? '<th>終わった日</th>' : tab==='skip' ? '<th></th>' : '<th>状態</th><th>今日できた数</th><th></th>');
+  var th = (edit ? '<th>部品</th>' : '')+'<th>納期</th><th>品番・商品名</th><th class="num">発注数</th><th class="num">できた数</th><th class="num">残り</th>'+(tab==='closed' ? '<th>終わった日</th>' : tab==='skip' ? '<th></th>' : '<th>状態</th><th>今日できた数</th><th></th>');
   var hint = tab==='skip' ? '対象外にした品番の発注です。次の発注からも、自動でここに入ります。' : tab==='closed' ? 'キントーンで計上された物と、「計上済みにする」を押した物です(90日間)。「発注の一覧から消えた」は、取り消しなど、仕入の計上を確かめられなかった物です。' : tab==='done' ? 'できあがって、まだキントーンで仕入が計上されていない物です。計上されると「終わった物」に移ります。' : '';
-  return html+'<div class="panel"><div class="panel-title">発注の一覧</div>'+tabs+(hint ? '<div class="pool-hint" style="margin:0 0 8px;">'+hint+'</div>' : '')+tools+
+  return html+'<div class="panel"><div class="panel-title">発注の一覧</div>'+tabs+(hint ? '<div class="pool-hint" style="margin:0 0 8px;">'+hint+'</div>' : '')+tools+spPartsBar(edit)+
     (rows ? '<div style="overflow-x:auto;" data-keep-scroll="setProg"><table class="report-table sp-table"><thead><tr>'+th+'</tr></thead><tbody>'+rows+'</tbody></table></div>' : '')+
     '<div class="hd-empty" id="spNone"'+(rows ? ' style="display:none;"' : '')+'>当てはまる発注はありません</div></div>';
 }
 function spDetail(x, s, dis, today){
   var r = x.r, k = esc(x.k), S = spState(), memo = S.memo[x.k]!==undefined ? S.memo[x.k] : (r.memo || '');
   var hist = (r.made || []).slice().sort(function(a, b){ return String(b.d).localeCompare(String(a.d)) || String(b.at).localeCompare(String(a.at)); });
-  return '<tr'+s+' class="sp-detail"><td colspan="8"><div class="ch-row">'+
+  return '<tr'+s+' class="sp-detail"><td colspan="9"><div class="ch-row">'+
       '<label class="ch-field"><span>作った日(「入れる」を押したときの日付)</span><input type="date" data-sp-date="'+k+'" max="'+today+'" value="'+esc(S.date[x.k] || today)+'"'+dis+'></label>'+
       '<label class="ch-field" style="flex:1;min-width:220px;"><span>メモ</span><input type="text" data-sp-memo="'+k+'" maxlength="200" value="'+esc(memo)+'" placeholder="例: 袋が 1/10 に届く"'+dis+'></label>'+
       '<button type="button" class="vc-manage-toggle-btn" data-sp-memo-save="'+k+'"'+dis+'>メモを保存</button>'+
       '<button type="button" class="vc-manage-toggle-btn" data-sp-close="'+k+'"'+dis+'>計上済みにする</button>'+
       '<button type="button" class="vc-manage-toggle-btn" data-sp-skip="'+esc(r.code)+'"'+dis+'>この品番を対象外にする</button></div>'+
-    '<div class="sp-hist">'+(hist.length ? '<b>入れた数</b> '+hist.map(function(m){ return '<span class="sp-made">'+esc(todoDateLabel(m.d))+' <b>'+formatNum(m.n)+'</b>個 <button type="button" data-sp-del="'+k+'" data-id="'+esc(m.id)+'" aria-label="'+esc(todoDateLabel(m.d))+'の'+formatNum(m.n)+'個を取り消す"'+dis+'>取り消す</button></span>'; }).join('') : '<span class="sk-minor">できた数はまだ入っていません</span>')+'</div></td></tr>';
+    '<div class="sp-hist">'+(hist.length ? '<b>入れた数</b> '+hist.map(function(m){ return '<span class="sp-made">'+esc(todoDateLabel(m.d))+' <b>'+formatNum(m.n)+'</b>個 <button type="button" data-sp-del="'+k+'" data-id="'+esc(m.id)+'" aria-label="'+esc(todoDateLabel(m.d))+'の'+formatNum(m.n)+'個を取り消す"'+dis+'>取り消す</button></span>'; }).join('') : '<span class="sk-minor">できた数はまだ入っていません</span>')+'</div>'+
+    (spParts(r.no).length ? '<div class="sp-hist" style="margin-top:8px;"><b>この伝票の部品</b> '+spParts(r.no).map(function(p){ return '<span class="sp-made"><b>'+esc(p[0])+'</b> '+esc(p[1])+' <b>'+formatNum(p[2])+'</b>個</span>'; }).join('')+'</div>' : '')+'</td></tr>';
 }
 function spFilterDom(){
   var q = spNorm(spState().q), n = 0;
@@ -22023,11 +22101,15 @@ function bindSetProg(){
     }
     render();
   });
+  each('[data-sp-sel]', 'change', function(el){ var no = el.getAttribute('data-sp-sel'); S.sel = S.sel || {}; if(el.checked) S.sel[no] = true; else delete S.sel[no]; S.sentMsg = null; state.focusBusy = false; render(); });
+  var ss = document.getElementById('spSend'); if(ss) ss.addEventListener('click', function(){ spSendParts(); });
+  var sc = document.getElementById('spSelClear'); if(sc) sc.addEventListener('click', function(){ S.sel = {}; render(); });
+  each('[data-sp-go]', 'click', function(el){ state.role = 'shukei'; state.shukeiSite = el.getAttribute('data-sp-go'); state.shukeiTab = 'sheet'; state.shukeiSheetSort = null; state.shukeiDraft = null; S.sentMsg = null; render(); });
   var sy = document.getElementById('spSync'); if(sy) sy.addEventListener('click', async function(){
     if(S.syncing) return; S.syncing = true; render();
     var r = await runStockOutlookSync();
     S.syncing = false; showToast(r.ok ? '✅ キントーンから取り込みました' : r.msg);
-    if(r.ok){ [STOCK_OUTLOOK_STATUS_KEY, ARRIVAL_RECENT_KEY].forEach(function(k){ window.storage.forget(k); }); S.shown = false; spEnsure(true); }
+    if(r.ok){ [STOCK_OUTLOOK_STATUS_KEY, ARRIVAL_RECENT_KEY, ARRIVAL_PARTS_KEY].forEach(function(k){ window.storage.forget(k); }); S.shown = false; spEnsure(true); }
     render();
   });
   each('[data-sp-close]', 'click', async function(el){

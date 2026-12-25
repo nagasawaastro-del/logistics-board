@@ -1734,6 +1734,9 @@ body.tpick-cam-on .modal-card{ padding-bottom:calc(var(--tpick-cam-h, 280px) + 2
 .client-hub .ch-field>span{font-size:12px;color:var(--slate-500);}
 .client-hub input[type=month],.client-hub input[type=date],.client-hub input[type=number],.client-hub input[type=text],.client-hub select,.client-hub textarea{border:1px solid var(--paper-line);border-radius:8px;padding:7px 9px;font-size:14px;font-family:inherit;}
 .client-hub .report-table input,.client-hub .report-table select{padding:4px 6px;font-size:13px;}
+.sp-table td{vertical-align:middle;} .sp-table th{white-space:nowrap;} .sp-table th.num{text-align:right;} .sp-item{min-width:220px;} .sp-memo{font-size:12px;color:#B54708;overflow-wrap:anywhere;} html[data-app-theme="dark"] .sp-memo{color:#FDB022;} .client-hub .sp-table input.sp-n{width:76px;min-height:38px;text-align:right;font-size:16px;} .client-hub .sp-table select{min-height:38px;} .sp-btn{margin-right:0;white-space:nowrap;}
+@media (max-width:720px){ .sp-table,.sp-table tbody{display:block;} .sp-table thead{display:none;} .sp-table tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:10px 0;border-bottom:1px solid var(--paper-line);} .sp-table td,html:not([data-app-theme="dark"]) .sp-table td{border-bottom:0;padding:0;} .sp-table td.sp-item{flex:1 1 65%;min-width:0;} .sp-table td[data-l]::before{content:attr(data-l) ' ';font-size:12px;color:var(--slate-500);} .sp-table .hbar{display:none;} .sp-table td.num .sk-minor{display:inline;margin-left:4px;} .sp-table .sp-detail{padding:10px;background:var(--paper-100);} .sp-table .sp-detail td{flex:1 1 100%;} }
+.sp-detail td{background:var(--paper-100);} .sp-hist{font-size:13px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;} .sp-made{border:1px solid var(--paper-line);border-radius:8px;padding:4px 8px;background:var(--paper-50);} .sp-made button{border:0;background:none;color:#B42318;font-size:12px;text-decoration:underline;cursor:pointer;min-height:28px;} html[data-app-theme="dark"] .sp-made button{color:#FDA29B;}
 .client-hub .ch-period{font-size:14px;font-weight:700;padding-bottom:9px;}
 .client-hub .ch-note{font-size:12px;color:var(--slate-500);padding-bottom:10px;}
 .client-hub .ch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px 14px;align-items:end;}
@@ -3181,7 +3184,7 @@ function storageKeyLabel(key){
     ['pending-assignment-suggestions:', '次の配置候補'], ['reassignment-alerts:', '配置変更指示'],
     ['csv-import-fingerprints', 'CSV重複チェック記録'], ['vc-import-attempts:', 'CSV取込の試行記録'],
     ['daily-checklist-ack:', '締めチェック'], ['kintone-product-settings', 'kintone連携設定'],
-    ['kintone-product-sync-status', 'kintone同期状況'], ['morning-prep', '朝の準備']
+    ['kintone-product-sync-status', 'kintone同期状況'], ['morning-prep', '朝の準備'], ['set-progress', 'セット生産の進捗']
   ];
   for(var i=0;i<map.length;i++){ if(k.indexOf(map[i][0])===0) return map[i][1]; }
   return 'データ('+k+')';
@@ -18613,7 +18616,7 @@ function isUserBusy(){
 /* ---------- 開いている画面をアドレス(#のあと)に残す ----------
    再読み込みしてもトップ画面に戻らず、同じ画面(と画面内のタブ・作業記録で選んでいる人)を開き直すため。
    例: #role=adminHub&tab=financial / #role=input&staff=<スタッフID> / #role=shukei&site=tannan&tab=diff */
-var VIEW_URL_ROLES = ['input','report','monitor','achievements','history','adminHub','settingsHub','shukei','vcAlloc','cxOrder','dataHub','billing','stock','clientHub','wvImport','jodLabel','todo'];
+var VIEW_URL_ROLES = ['input','report','monitor','achievements','history','adminHub','settingsHub','shukei','vcAlloc','cxOrder','dataHub','billing','stock','clientHub','wvImport','jodLabel','todo','setProg'];
 function viewStateToHash(){
   if(!state.role) return '';
   var q = { role: state.role };
@@ -18745,6 +18748,7 @@ function render(){
   else if(state.role==='wvImport') html += '<div class="mgr-wrap">'+renderCsvImportPanel()+'</div>';
   else if(state.role==='jodLabel') html += '<div class="mgr-wrap">'+renderShipLabel()+'</div>';
   else if(state.role==='todo') html += '<div class="mgr-wrap client-hub">'+renderTodoPage()+'</div>';
+  else if(state.role==='setProg') html += '<div class="mgr-wrap client-hub">'+renderSetProg()+'</div>';
   else if(state.role==='clientHub') html += renderClientHub();
   if(state.modal) html += renderModal();
   html += renderInstructionAlert();
@@ -18768,6 +18772,7 @@ function render(){
   if(state.role==='wvImport') bindCsvImportPanel();
   if(state.role==='jodLabel') bindShipLabel();
   if(state.role==='todo') bindTodoPage();
+  if(state.role==='setProg') bindSetProg();
   if(state.role==='clientHub') bindClientHub();
   bindCsvButtons();
   document.querySelectorAll('[data-go-datahub]').forEach(function(el){
@@ -19233,12 +19238,13 @@ var COMMON_NAV_ITEMS = [
   { role:'stock', label:'在庫', ic:'🏢' },
   { role:'wvImport', label:'作業量CSV取込', ic:'📥' }, // だれでも取り込める(2026-11-09。前は管理の中)
   { role:'jodLabel', label:'出荷ラベル', ic:'🏷️' }, // 発注データの CSV からラベルを印刷(2026-11-09)。2026-12-02 から「出荷ラベル」(中に JODラベル・生協ラベル)
-  { role:'todo', label:'タスク管理', ic:'✅' } // 日付と内容だけのやること。今日の分はホームに出す(2026-11-18)
+  { role:'todo', label:'タスク管理', ic:'✅' }, // 日付と内容だけのやること。今日の分はホームに出す(2026-11-18)
+  { role:'setProg', label:'セット生産の進捗', ic:'🧰' } // ユニリンクへの発注の進み具合(2026-12-25)
 ];
 /* サイドバーのまとまり(トップのカードの並びと同じ)。管理の項目は鍵の印(ログインしていないとき) */
 var NAV_GROUPS = [
   { label:'現場', items:[ { role:'input' }, { role:'monitor' } ] },
-  { label:'事務所', items:[ { role:'todo', ic:'listChecks' }, { role:'wvImport', ic:'data' }, { role:'jodLabel', ic:'tag' }, { role:'report' }, { role:'shukei' }, { role:'vcAlloc' }, { role:'cxOrder' }, { role:'stock' } ] },
+  { label:'事務所', items:[ { role:'todo', ic:'listChecks' }, { role:'wvImport', ic:'data' }, { role:'jodLabel', ic:'tag' }, { role:'setProg', ic:'factory' }, { role:'report' }, { role:'shukei' }, { role:'vcAlloc' }, { role:'cxOrder' }, { role:'stock' } ] },
   { label:'管理', items:[ { role:'adminHub', tab:'stockData', label:'在庫・kintone取込', ic:'database', lock:true }, { role:'adminHub', lock:true }, { role:'adminHub', tab:'setBom', label:'セット構成', ic:'listChecks', lock:true }, { role:'clientHub', label:'荷主ページ', ic:'truck', lock:true }, { role:'settingsHub', lock:true }, { href:'factory.html', label:'生産管理', ic:'factory', lock:true } ] }
 ];
 var ADMIN_NAV_ITEMS = [
@@ -19350,14 +19356,14 @@ document.addEventListener('click', function(ev){
    モニターには出さない(押す人がいないため)。確認画面が出ている間は、閉じてから出す */
 var WHATS_NEW_KEY = 'll-whats-new-seen';
 var WHATS_NEW = [
+  { id:'2026-12-25e', date:'12月25日', items:[
+    ['「セット生産の進捗」のページを作りました', 'キントーンの発注伝票のうち、ユニリンクの分を納期の順に見られます。作った数を入れると残りが減ります。メニューの「ほかの画面」→ 事務所 にあります。']
+  ]},
   { id:'2026-12-25d', date:'12月25日', items:[
     ['来月のセット指示書も、モニターの「セットの残り」に出ます', '作業記録の「セット指示書の完了」でも選べます。今月のうちに完了した分は、今月の請求に入ります。']
   ]},
   { id:'2026-12-25c', date:'12月25日', items:[
     ['荷主ページの「セット指示書」を整理しました', '指示書を選んだあとは「印刷する」「完了にする」「中身を見る・直す」を押して切り替えます。完了した指示書は折りたたみました。置き換え・ロジザード用のCSV・削除は「そのほか」にあります。']
-  ]},
-  { id:'2026-12-25b', date:'12月25日', items:[
-    ['荷主ページに「商品マスタ」のタブを作りました', 'JANラベルの再出力もここからできます(前は「セット指示書」の一番下にありました)。タブは「作業」「実績」「お金」の組に分け、並びも変えました。']
   ]}
 ];
 var whatsNewDone = false; // 印を保存できない端末でも、開いている間に何度も出さない
@@ -19608,7 +19614,7 @@ document.addEventListener('click', function(ev){
   h.classList.toggle('is-folded', !o[k]); b.textContent = o[k] ? '閉じる' : '? 説明'; b.setAttribute('aria-expanded', o[k] ? 'true' : 'false');
 });
 function renderTopbar(){
-  var roleLabel = {todo:'タスク管理', wvImport:'作業量CSV取込', jodLabel:'出荷ラベル', cxOrder:'入出庫指示', clientHub:'荷主ページ', manager:'管理者', register:'作業登録', report:'集計', input:'作業記録', monitor:'モニター', achievements:'実績', history:'操作履歴', settings:'設定', financial:'収支・分析', staffing:'人員配置', adminHub:'管理者', settingsHub:'設定', shukei:'出荷集計表(高屋・丹南)', vcAlloc:'VC引当', stock:'在庫'}[state.role] || (state.role ? '' : 'ホーム');
+  var roleLabel = {setProg:'セット生産の進捗', todo:'タスク管理', wvImport:'作業量CSV取込', jodLabel:'出荷ラベル', cxOrder:'入出庫指示', clientHub:'荷主ページ', manager:'管理者', register:'作業登録', report:'集計', input:'作業記録', monitor:'モニター', achievements:'実績', history:'操作履歴', settings:'設定', financial:'収支・分析', staffing:'人員配置', adminHub:'管理者', settingsHub:'設定', shukei:'出荷集計表(高屋・丹南)', vcAlloc:'VC引当', stock:'在庫'}[state.role] || (state.role ? '' : 'ホーム');
   var lockBtn = (hasManagerSession() && ADMIN_GATED_ROLES().indexOf(state.role)!==-1) ? '<button class="pill-btn" id="adminLockBtn" title="ログアウトする">🔓 ログアウト</button>' : '';
   // 共通ナビゲーション: どのページからでも他の主要ページへ直接移動できるようにする。
   // 管理者専用項目(管理者/設定)は、実際にログイン済みの場合のみ表示する
@@ -21818,6 +21824,212 @@ function jodRowCount(r, qcol){
   return { qty: q, pack: pack, cases: cases, auto: q + cases };
 }
 function jodLabelCount(r, i, qcol){ var J = state.jodLabel, ov = J && J.over && J.over[i]; return (ov!==undefined && ov!==null && ov!=='') ? Math.max(0, Math.floor(Number(ov)||0)) : jodRowCount(r, qcol).auto; }
+/* ---------- セット生産の進捗(2026-12-25) ----------
+   kintone の発注履歴(949)のうち、仕入先がユニリンクの発注を納期の順に並べ、できた数を日ごとに入れて残りを見る。kintone へは書き込まない。
+   発注は kv「stock-outlook」(毎朝の取り込み)から写す。約1.4MB あるので開くたびには読まず、小さな kv「stock-outlook-status」の日時が
+   前に写したときと違うときだけ読んで、ユニリンクの分だけを kv「set-progress」に写す(ふつうは1日に1回、最初に開いた端末だけ)。
+   set-progress = { syncedAt, note, rows: { '発注番号|品番': { no, code, name, qty, due, wh, st, memo, made:[{ id, d, n, at }], closed:{ d, kind } } }, skip: { 品番: { name, at } } }
+   st = ''(自動)・'wait'(部材待ち)・'wip'(作業中)・'done'(できあがり)。できた数が発注数に届いたら、st に関係なくできあがり。
+   closed = 発注の一覧から消えた物(kind 'in' = 仕入が計上された / 'gone' = 計上は確かめられない(取消など))。90日たったら消す */
+var SET_PROG_KEY = 'set-progress';
+var SET_PROG_STATES = { '':'未着手', wait:'部材待ち', wip:'作業中', done:'できあがり' };
+function spState(){ return state.setProg || (state.setProg = { d: null, at: 0, loading: false, tab: 'open', q: '', st: '', open: '', n: {}, memo: {}, date: {} }); }
+function spIsUnilink(p){ return String(p||'').normalize('NFKC').indexOf('ユニリンク')!==-1; }
+function spMade(r){ return (r.made || []).reduce(function(a, x){ return a + (Number(x.n)||0); }, 0); }
+function spLeft(r){ return Math.max(0, (Number(r.qty)||0) - spMade(r)); }
+function spStateOf(r){
+  if(r.st==='done' || (r.qty>0 && spMade(r)>=r.qty)) return 'done';
+  return r.st || (spMade(r)>0 ? 'wip' : '');
+}
+/* 発注の写しを新しくする。cur = 今の set-progress、ol = stock-outlook */
+function spMerge(cur, ol){
+  var next = { syncedAt: ol.syncedAt, note: '', rows: {}, skip: cur.skip || {} }, old = cur.rows || {}, seen = {}, recv = {}, today = todayStr();
+  (ol.arrivals || []).forEach(function(x){
+    if(!spIsUnilink(x.party) || !x.no || !x.code) return;
+    var k = x.no+'|'+x.code, due = x.late || x.date;
+    if(seen[k]){ seen[k].qty += Number(x.qty)||0; if(due<seen[k].due) seen[k].due = due; return; }
+    seen[k] = { no: x.no, code: x.code, name: x.name || '', qty: Number(x.qty)||0, due: due, wh: x.warehouse || '' };
+  });
+  (ol.receivedRecent || []).forEach(function(x){ recv[x[1]+'|'+x[0]] = x[2]; });
+  // 発注を読めなかった日に、全部が「終わった物」にならないようにする
+  if(ol.arrivalNote || !Object.keys(seen).length){ next.rows = old; next.note = '発注を読めなかったため、前の一覧のままです'; return next; }
+  Object.keys(seen).forEach(function(k){ next.rows[k] = Object.assign({ st: '', memo: '', made: [] }, old[k] || {}, seen[k]); delete next.rows[k].closed; });
+  var limit = shiftDateStr(today, -90);
+  Object.keys(old).forEach(function(k){
+    if(next.rows[k]) return;
+    var r = Object.assign({}, old[k]);
+    if(!r.closed || (r.closed.kind==='gone' && recv[k])) r.closed = { d: recv[k] || today, kind: recv[k] ? 'in' : 'gone' };
+    if(r.closed.d >= limit) next.rows[k] = r;
+  });
+  return next;
+}
+function spEnsure(force){
+  if(!hasDataAccess() || !state.appDataLoaded) return;
+  var S = spState();
+  if(S.loading || (!force && S.at && Date.now()-S.at < 60000)) return;
+  S.loading = true;
+  (async function(){
+    var before = JSON.stringify(S.d);
+    try{
+      var r = await Promise.all([loadKeyJson(SET_PROG_KEY, function(){ return {}; }), loadKeyJson(STOCK_OUTLOOK_STATUS_KEY, function(){ return null; })]);
+      if(isUnverified(r[0])) throw new Error('load');
+      var d = r[0], stt = r[1];
+      if(!d.syncedAt || (stt && stt.syncedAt && stt.syncedAt!==d.syncedAt)){
+        var ol = await loadKeyJson(STOCK_OUTLOOK_KEY, function(){ return null; });
+        if(ol && !isUnverified(ol) && ol.syncedAt && (!d.syncedAt || ol.syncedAt>d.syncedAt)){
+          var w = isReadOnlyAccount() ? null : await tpickKvUpdate(SET_PROG_KEY, function(cur){ return cur.syncedAt && cur.syncedAt>=ol.syncedAt ? false : spMerge(cur, ol); });
+          d = w && w.value ? w.value : spMerge(d, ol); // 保存できない端末でも、見るだけはできる
+        }
+      }
+      S.d = d; S.bad = false;
+    }catch(e){ S.bad = true; }
+    S.loading = false; S.at = Date.now();
+    if(state.role==='setProg' && !state.focusBusy && (JSON.stringify(S.d)!==before || S.bad || !S.shown)) render();
+  })();
+}
+async function spUpdate(fn){
+  if(isReadOnlyAccount()){ showToast(READONLY_BLOCKED_TITLE); return false; }
+  var r = await tpickKvUpdate(SET_PROG_KEY, function(cur){ if(!cur.rows) return false; cur.skip = cur.skip || {}; return fn(cur)===false ? false : cur; });
+  if(!r.ok){ showToast(r.aborted ? 'この発注は一覧にありません。画面を開き直してください' : '保存できませんでした。もう一度押してください'); return false; }
+  var S = spState(); S.d = r.value; S.at = Date.now();
+  return true;
+}
+function spLists(d){
+  var today = todayStr(), week = shiftDateStr(today, 7), mon = today.slice(0,7), skip = d.skip || {};
+  var all = Object.keys(d.rows || {}).map(function(k){ var r = d.rows[k]; return { k: k, r: r, s: spStateOf(r) }; });
+  all.sort(function(a, b){ return String(a.r.due).localeCompare(String(b.r.due)) || String(a.r.no).localeCompare(String(b.r.no)) || String(a.r.code).localeCompare(String(b.r.code)); });
+  var live = all.filter(function(x){ return !x.r.closed && !skip[x.r.code]; }), open = live.filter(function(x){ return x.s!=='done'; });
+  return { open: open, late: open.filter(function(x){ return x.r.due<today; }), week: open.filter(function(x){ return x.r.due>=today && x.r.due<=week; }),
+    month: open.filter(function(x){ return String(x.r.due).slice(0,7)<=mon; }), done: live.filter(function(x){ return x.s==='done'; }),
+    closed: all.filter(function(x){ return x.r.closed && !skip[x.r.code]; }).sort(function(a, b){ return String(b.r.closed.d).localeCompare(String(a.r.closed.d)); }),
+    skip: all.filter(function(x){ return !x.r.closed && skip[x.r.code]; }) };
+}
+function spNorm(s){ return String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g, ''); }
+function spSum(list){ return list.reduce(function(a, x){ return a + spLeft(x.r); }, 0); }
+function spDays(a, b){ return Math.round((new Date(b+'T00:00:00') - new Date(a+'T00:00:00'))/864e5); }
+function renderSetProg(){
+  spEnsure();
+  var S = spState(), d = S.d, ro = isReadOnlyAccount(), today = todayStr(), dis = ro ? ' disabled title="'+READONLY_BLOCKED_TITLE+'"' : '';
+  var head = '<div class="panel"><div class="panel-title">セット生産の進捗</div>'+
+    '<div class="pool-hint" style="margin:0 0 10px;">キントーンの発注伝票のうち、<b>仕入先がユニリンクで、まだ仕入が計上されていない物</b>です。作った数を入れると、残りが減ります。キントーンの伝票は変わりません。</div>';
+  if(!d) return head+'<div class="hd-empty">'+(S.bad ? '読み込めませんでした。少し待ってから、もう一度開いてください' : '読み込み中…')+'</div></div>';
+  S.shown = true;
+  var L = spLists(d);
+  if(!d.syncedAt) return head+'<div class="hd-empty">発注がまだ取り込まれていません(管理 → 在庫・kintone取込 の「kintoneの同期」)</div></div>';
+  var wip = L.open.filter(function(x){ return x.s==='wip'; });
+  var card = function(label, list, danger){
+    var on = danger && list.length;
+    return '<div class="vca-card"'+(on ? ' style="border-color:#FDA29B;"' : '')+'><div class="vca-card-label"'+(on ? ' style="color:#B42318;"' : '')+'>'+label+'</div><div class="vca-card-val">'+formatNum(list.length)+'<span style="font-size:13px;font-weight:600;"> 明細</span></div><div class="vca-card-sub">残り '+formatNum(spSum(list))+'個</div></div>';
+  };
+  var html = head+'<div class="vca-cards">'+card('これから作る物', L.open)+card('納期が過ぎた物', L.late, true)+card('7日以内に納期', L.week)+card('作業中', wip)+'</div>'+
+    '<div class="pool-hint" style="margin:0;">キントーンの取り込み: '+esc(fmtDateTime(d.syncedAt))+(d.note ? ' <b style="color:#B42318;">'+esc(d.note)+'</b>' : '')+'</div></div>';
+  var tab = S.tab, list = L[tab] || L.open;
+  if(S.st && (tab==='open' || tab==='late' || tab==='week' || tab==='month')) list = list.filter(function(x){ return S.st==='none' ? !x.s : x.s===S.st; });
+  var tabs = '<div class="sub-switch" style="margin:0 0 10px;flex-wrap:wrap;">'+[['open','これから'],['late','遅れ'],['week','7日以内'],['month','今月まで'],['done','できあがり'],['closed','終わった物'],['skip','対象外']].map(function(o){
+    return '<button type="button" class="sub-switch-btn'+(tab===o[0] ? ' active' : '')+'" data-sp-tab="'+o[0]+'">'+o[1]+' '+formatNum(L[o[0]].length)+'</button>'; }).join('')+'</div>';
+  var tools = '<div class="ch-row"><label class="ch-field"><span>品番・商品名・発注番号</span><input type="text" id="spQ" value="'+esc(S.q)+'" placeholder="例: 511-12"></label>'+
+    (tab==='done' || tab==='closed' || tab==='skip' ? '' : '<label class="ch-field"><span>状態</span><select id="spSt">'+[['','全部'],['none','未着手'],['wait','部材待ち'],['wip','作業中']].map(function(o){ return '<option value="'+o[0]+'"'+(S.st===o[0] ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('')+'</select></label>')+'</div>';
+  var edit = tab!=='closed' && tab!=='skip';
+  var rows = list.map(function(x){
+    var r = x.r, k = esc(x.k), made = spMade(r), left = spLeft(r), pct = r.qty>0 ? Math.min(100, Math.floor(made*100/r.qty)) : 0, gap = spDays(today, r.due), on = S.open===x.k;
+    var s = ' data-sp-s="'+esc(spNorm(r.no+' '+r.code+' '+r.name))+'"';
+    var chip = r.closed || x.s==='done' ? '' : gap<0 ? '<span class="hd-chip is-warn" style="max-width:none;">'+(-gap)+'日遅れ</span>' : gap===0 ? '<span class="hd-chip is-warn" style="max-width:none;">今日</span>' : gap<=7 ? '<span class="hd-chip is-acc" style="max-width:none;">あと'+gap+'日</span>' : '';
+    var last = !edit ? (r.closed ? '<td style="white-space:nowrap;">'+esc(todoDateLabel(r.closed.d))+'<div class="sk-minor">'+(r.closed.kind==='in' ? '仕入を計上' : '発注の一覧から消えた')+'</div></td>'
+        : '<td><button type="button" class="vc-manage-toggle-btn" data-sp-unskip="'+esc(r.code)+'"'+dis+'>対象に戻す</button></td>')
+      : '<td><select data-sp-st="'+k+'" aria-label="'+esc(r.code)+'の状態"'+dis+'>'+Object.keys(SET_PROG_STATES).map(function(v){ return '<option value="'+v+'"'+(x.s===v ? ' selected' : '')+'>'+SET_PROG_STATES[v]+'</option>'; }).join('')+'</select></td>'+
+        '<td style="white-space:nowrap;"><input type="number" min="1" step="1" inputmode="numeric" class="sp-n" data-sp-n="'+k+'" value="'+esc(S.n[x.k] || '')+'" aria-label="'+esc(r.code)+'の今日できた数"'+dis+'> <button type="button" class="vc-manage-toggle-btn sp-btn" data-sp-add="'+k+'"'+dis+'>入れる</button></td>'+
+        '<td><button type="button" class="vc-manage-toggle-btn sp-btn" data-sp-open="'+k+'" aria-expanded="'+(on ? 'true' : 'false')+'">'+(on ? '閉じる' : 'くわしく')+'</button></td>';
+    return '<tr'+s+'><td style="white-space:nowrap;"><b>'+esc(todoDateLabel(r.due))+'</b>'+(chip ? '<div style="margin-top:2px;">'+chip+'</div>' : '')+'</td>'+
+      '<td class="sp-item"><b>'+esc(r.code)+'</b> <span class="sk-minor">発注 '+esc(r.no)+'</span><div>'+esc(r.name)+'</div>'+(r.memo ? '<div class="sp-memo">📝 '+todoTextHtml(r.memo)+'</div>' : '')+'</td>'+
+      '<td class="num" data-l="発注">'+formatNum(r.qty)+'</td><td class="num" data-l="できた">'+formatNum(made)+'</td>'+
+      '<td class="num" data-l="残り"><b>'+formatNum(left)+'</b><div class="hbar" style="width:70px;"><i style="width:'+pct+'%;"></i></div><div class="sk-minor">'+pct+'%</div></td>'+last+'</tr>'+
+      (on && edit ? spDetail(x, s, dis, today) : '');
+  }).join('');
+  var th = '<th>納期</th><th>品番・商品名</th><th class="num">発注数</th><th class="num">できた数</th><th class="num">残り</th>'+(tab==='closed' ? '<th>終わった日</th>' : tab==='skip' ? '<th></th>' : '<th>状態</th><th>今日できた数</th><th></th>');
+  var hint = tab==='skip' ? '対象外にした品番の発注です。次の発注からも、自動でここに入ります。' : tab==='closed' ? 'キントーンの発注の一覧から消えた物です(90日間)。「発注の一覧から消えた」は、取り消しなど、仕入の計上を確かめられなかった物です。' : tab==='done' ? 'できあがって、まだキントーンで仕入が計上されていない物です。計上されると「終わった物」に移ります。' : '';
+  return html+'<div class="panel"><div class="panel-title">発注の一覧</div>'+tabs+(hint ? '<div class="pool-hint" style="margin:0 0 8px;">'+hint+'</div>' : '')+tools+
+    (rows ? '<div style="overflow-x:auto;" data-keep-scroll="setProg"><table class="report-table sp-table"><thead><tr>'+th+'</tr></thead><tbody>'+rows+'</tbody></table></div>' : '')+
+    '<div class="hd-empty" id="spNone"'+(rows ? ' style="display:none;"' : '')+'>当てはまる発注はありません</div></div>';
+}
+function spDetail(x, s, dis, today){
+  var r = x.r, k = esc(x.k), S = spState(), memo = S.memo[x.k]!==undefined ? S.memo[x.k] : (r.memo || '');
+  var hist = (r.made || []).slice().sort(function(a, b){ return String(b.d).localeCompare(String(a.d)) || String(b.at).localeCompare(String(a.at)); });
+  return '<tr'+s+' class="sp-detail"><td colspan="8"><div class="ch-row">'+
+      '<label class="ch-field"><span>作った日(「入れる」を押したときの日付)</span><input type="date" data-sp-date="'+k+'" max="'+today+'" value="'+esc(S.date[x.k] || today)+'"'+dis+'></label>'+
+      '<label class="ch-field" style="flex:1;min-width:220px;"><span>メモ</span><input type="text" data-sp-memo="'+k+'" maxlength="200" value="'+esc(memo)+'" placeholder="例: 袋が 1/10 に届く"'+dis+'></label>'+
+      '<button type="button" class="vc-manage-toggle-btn" data-sp-memo-save="'+k+'"'+dis+'>メモを保存</button>'+
+      '<button type="button" class="vc-manage-toggle-btn" data-sp-skip="'+esc(r.code)+'"'+dis+'>この品番を対象外にする</button></div>'+
+    '<div class="sp-hist">'+(hist.length ? '<b>入れた数</b> '+hist.map(function(m){ return '<span class="sp-made">'+esc(todoDateLabel(m.d))+' <b>'+formatNum(m.n)+'</b>個 <button type="button" data-sp-del="'+k+'" data-id="'+esc(m.id)+'" aria-label="'+esc(todoDateLabel(m.d))+'の'+formatNum(m.n)+'個を取り消す"'+dis+'>取り消す</button></span>'; }).join('') : '<span class="sk-minor">できた数はまだ入っていません</span>')+'</div></td></tr>';
+}
+function spFilterDom(){
+  var q = spNorm(spState().q), n = 0;
+  document.querySelectorAll('[data-sp-s]').forEach(function(tr){ var ok = !q || tr.getAttribute('data-sp-s').indexOf(q)!==-1; tr.style.display = ok ? '' : 'none'; if(ok) n++; });
+  var e = document.getElementById('spNone'); if(e) e.style.display = n ? 'none' : '';
+  var t = document.querySelector('.sp-table'); if(t) t.style.display = n ? '' : 'none';
+}
+async function spAdd(k, btn){
+  var S = spState(), r = S.d && S.d.rows && S.d.rows[k]; if(!r || S.busy) return;
+  var n = Number(S.n[k]), day = S.open===k && S.date[k] ? S.date[k] : todayStr();
+  if(!(n>0) || Math.floor(n)!==n){ showToast('できた数を、1以上の数で入れてください'); return; }
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day) || day>todayStr()){ showToast('作った日は、今日までの日付にしてください'); return; }
+  S.busy = true; btn.disabled = true;
+  try{
+    var over = spMade(r) + n - r.qty;
+    if(over>0 && !await appConfirm(r.code+' は、発注数より '+formatNum(over)+'個 多くなります。このまま入れますか?')) return;
+    var item = { id: Date.now().toString(36)+Math.random().toString(36).slice(2,6), d: day, n: n, at: new Date().toISOString() };
+    if(!await spUpdate(function(cur){ var c = cur.rows[k]; if(!c) return false; c.made = (c.made || []).concat([item]); })) return;
+    delete S.n[k]; delete S.date[k];
+    var c2 = S.d.rows[k];
+    showToast(r.code+' に '+formatNum(n)+'個 入れました('+(spLeft(c2) ? '残り '+formatNum(spLeft(c2))+'個' : 'できあがり')+')');
+    try{ await appendAuditLog({ action:'セット生産: できた数を入れる', target: r.no+' '+r.code, before: null, after: day+' '+n+'個' }); }catch(e){}
+  }finally{ S.busy = false; state.focusBusy = false; render(); }
+}
+function bindSetProg(){
+  var S = spState(), each = function(sel, ev, fn){ document.querySelectorAll(sel).forEach(function(el){ el.addEventListener(ev, function(e){ fn(el, e); }); }); };
+  each('[data-sp-tab]', 'click', function(el){ S.tab = el.getAttribute('data-sp-tab'); S.open = ''; render(); });
+  var q = document.getElementById('spQ'); if(q) q.addEventListener('input', function(){ S.q = q.value; spFilterDom(); });
+  var st = document.getElementById('spSt'); if(st) st.addEventListener('change', function(){ S.st = st.value; render(); });
+  each('[data-sp-n]', 'input', function(el){ S.n[el.getAttribute('data-sp-n')] = el.value; });
+  each('[data-sp-n]', 'keydown', function(el, e){ if(e.key==='Enter' && !e.isComposing){ e.preventDefault(); spAdd(el.getAttribute('data-sp-n'), el); } });
+  each('[data-sp-add]', 'click', function(el){ spAdd(el.getAttribute('data-sp-add'), el); });
+  each('[data-sp-open]', 'click', function(el){ var k = el.getAttribute('data-sp-open'); S.open = S.open===k ? '' : k; render(); });
+  each('[data-sp-date]', 'change', function(el){ S.date[el.getAttribute('data-sp-date')] = el.value; });
+  each('[data-sp-memo]', 'input', function(el){ S.memo[el.getAttribute('data-sp-memo')] = el.value; });
+  each('[data-sp-st]', 'change', async function(el){
+    var k = el.getAttribute('data-sp-st'), v = el.value, r = S.d.rows[k]; el.disabled = true;
+    if(v!=='done' && r && r.qty>0 && spMade(r)>=r.qty) showToast('できた数が発注数に届いているため、できあがりのままです。直すときは「くわしく」で数を取り消してください');
+    else if(v==='' && r && spMade(r)>0) showToast('できた数が入っているため、作業中になります');
+    if(r) await spUpdate(function(cur){ var c = cur.rows[k]; if(!c) return false; c.st = v; });
+    state.focusBusy = false; render();
+  });
+  each('[data-sp-memo-save]', 'click', async function(el){
+    var k = el.getAttribute('data-sp-memo-save'), t = S.memo[k]; if(t===undefined){ showToast('メモは変わっていません'); return; }
+    el.disabled = true;
+    if(await spUpdate(function(cur){ var c = cur.rows[k]; if(!c) return false; c.memo = t.trim().slice(0, 200); })){ delete S.memo[k]; showToast('メモを保存しました'); }
+    render();
+  });
+  each('[data-sp-del]', 'click', async function(el){
+    var k = el.getAttribute('data-sp-del'), id = el.getAttribute('data-id'), r = S.d.rows[k], m = ((r && r.made) || []).filter(function(x){ return x.id===id; })[0]; if(!m) return;
+    if(!await appConfirm(todoDateLabel(m.d)+' に入れた '+formatNum(m.n)+'個 を取り消しますか?')) return;
+    if(await spUpdate(function(cur){ var c = cur.rows[k]; if(!c) return false; c.made = (c.made || []).filter(function(x){ return x.id!==id; }); })){
+      showToast('取り消しました');
+      try{ await appendAuditLog({ action:'セット生産: できた数を取り消す', target: r.no+' '+r.code, before: m.d+' '+m.n+'個', after: null }); }catch(e){}
+    }
+    render();
+  });
+  var setSkip = async function(code, on){
+    var same = Object.keys(S.d.rows).map(function(k){ return S.d.rows[k]; }).filter(function(r){ return r.code===code && !r.closed; });
+    if(on && !await appConfirm(code+' '+((same[0]||{}).name||'')+' を対象外にしますか?(今ある発注 '+same.length+'件と、次からの発注が一覧に出なくなります。「対象外」からいつでも戻せます)')) return;
+    if(await spUpdate(function(cur){ if(on) cur.skip[code] = { name: (same[0]||{}).name||'', at: new Date().toISOString() }; else delete cur.skip[code]; })){
+      S.open = ''; showToast(code+(on ? ' を対象外にしました' : ' を一覧に戻しました'));
+      try{ await appendAuditLog({ action: on ? 'セット生産: 対象外にする' : 'セット生産: 対象に戻す', target: code, before: null, after: null }); }catch(e){}
+    }
+    render();
+  };
+  each('[data-sp-skip]', 'click', function(el){ setSkip(el.getAttribute('data-sp-skip'), true); });
+  each('[data-sp-unskip]', 'click', function(el){ setSkip(el.getAttribute('data-sp-unskip'), false); });
+  if(S.q) spFilterDom();
+}
 /* ---------- タスク管理(2026-11-18) ----------
    日付と内容(自由入力)だけのやることの一覧。kv「todo-tasks」= { items:[{ id, date, text, done(完了にした日時。未完了は ''), at(追加した日時), by }] }。
    ホームには今日のタスクだけ出す(そこでも完了にできる)。読むのは、ホームかこのページを開いているときに1分に1回まで(通信量を増やさない)。

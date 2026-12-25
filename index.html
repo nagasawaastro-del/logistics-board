@@ -19356,14 +19356,14 @@ document.addEventListener('click', function(ev){
    モニターには出さない(押す人がいないため)。確認画面が出ている間は、閉じてから出す */
 var WHATS_NEW_KEY = 'll-whats-new-seen';
 var WHATS_NEW = [
+  { id:'2026-12-25h', date:'12月25日', items:[
+    ['「セット生産の進捗」の状態に「ピッキング済み」を足しました', '部品を集め終わった発注に選んでください。できた数を入れると、自動で「作業中」に変わります。']
+  ]},
   { id:'2026-12-25g', date:'12月25日', items:[
     ['「セット生産の進捗」は、部品のある発注だけになりました', '部品(マイナスの行)の無い発注は「部品なし」のタブに分け、上の数字にも入れません。']
   ]},
   { id:'2026-12-25f', date:'12月25日', items:[
     ['「セット生産の進捗」から、部品を出荷集計表へ送れます', '発注伝票に☑を付けて「☑の部品を出荷集計表へ」を押します。高屋の棚にある分は高屋へ、足りない分は丹南の集計表へ入ります。']
-  ]},
-  { id:'2026-12-25e', date:'12月25日', items:[
-    ['「セット生産の進捗」のページを作りました', 'キントーンの発注伝票のうち、ユニリンクの分を納期の順に見られます。作った数を入れると残りが減ります。メニューの「ほかの画面」→ 事務所 にあります。']
   ]}
 ];
 var whatsNewDone = false; // 印を保存できない端末でも、開いている間に何度も出さない
@@ -21829,18 +21829,19 @@ function jodLabelCount(r, i, qcol){ var J = state.jodLabel, ov = J && J.over && 
    発注は kv「stock-outlook」(毎朝の取り込み)から写す。約1.4MB あるので開くたびには読まず、小さな kv「stock-outlook-status」の日時が
    前に写したときと違うときだけ読んで、ユニリンクの分だけを kv「set-progress」に写す(ふつうは1日に1回、最初に開いた端末だけ)。
    set-progress = { syncedAt, note, rows: { '発注番号|品番': { no, code, name, qty, due, wh, st, memo, made:[{ id, d, n, at }], closed:{ d, kind } } }, skip: { 品番: { name, at } } }
-   st = ''(自動)・'wait'(部材待ち)・'wip'(作業中)・'done'(できあがり)。できた数が発注数に届いたら、st に関係なくできあがり。
+   st = ''(自動)・'wait'(部材待ち)・'picked'(ピッキング済み。できた数が入ると作業中)・'wip'(作業中)・'done'(できあがり)。できた数が発注数に届いたら、st に関係なくできあがり。
    closed = 終わった物(kind 'in' = 仕入が計上された / 'gone' = 発注の一覧から消えたが、計上は確かめられない(取消など)/ 'hand' = 画面で「計上済みにする」を押した)。90日たったら消す。
    最近14日の計上は kv「arrival-recent-received」、入庫明細で付けた「入荷済み」の印は kv「arrival-received」(rid = レコード番号)で見る */
 var SET_PROG_KEY = 'set-progress';
-var SET_PROG_STATES = { '':'未着手', wait:'部材待ち', wip:'作業中', done:'できあがり' };
+var SET_PROG_STATES = { '':'未着手', wait:'部材待ち', picked:'ピッキング済み', wip:'作業中', done:'できあがり' };
 function spState(){ return state.setProg || (state.setProg = { d: null, at: 0, loading: false, tab: 'open', q: '', st: '', open: '', n: {}, memo: {}, date: {} }); }
 function spIsUnilink(p){ return String(p||'').normalize('NFKC').indexOf('ユニリンク')!==-1; }
 function spMade(r){ return (r.made || []).reduce(function(a, x){ return a + (Number(x.n)||0); }, 0); }
 function spLeft(r){ return Math.max(0, (Number(r.qty)||0) - spMade(r)); }
 function spStateOf(r){
   if(r.st==='done' || (r.qty>0 && spMade(r)>=r.qty)) return 'done';
-  return r.st || (spMade(r)>0 ? 'wip' : '');
+  if(spMade(r)>0 && (!r.st || r.st==='picked')) return 'wip';
+  return r.st || '';
 }
 /* 発注の写しを新しくする。cur = 今の set-progress、ol = stock-outlook、recent = arrival-recent-received の行 [品番, 発注番号, 仕入日, 数, 倉庫] */
 function spMerge(cur, ol, recent){
@@ -22012,7 +22013,7 @@ function renderSetProg(){
   var tabs = '<div class="sub-switch" style="margin:0 0 10px;flex-wrap:wrap;">'+[['open','これから'],['late','遅れ'],['week','7日以内'],['month','今月まで'],['done','できあがり'],['nopart','部品なし'],['closed','終わった物'],['skip','対象外']].map(function(o){
     return '<button type="button" class="sub-switch-btn'+(tab===o[0] ? ' active' : '')+'" data-sp-tab="'+o[0]+'">'+o[1]+' '+formatNum(L[o[0]].length)+'</button>'; }).join('')+'</div>';
   var tools = '<div class="ch-row"><label class="ch-field"><span>品番・商品名・発注番号</span><input type="text" id="spQ" value="'+esc(S.q)+'" placeholder="例: 511-12"></label>'+
-    (tab==='done' || tab==='closed' || tab==='skip' ? '' : '<label class="ch-field"><span>状態</span><select id="spSt">'+[['','全部'],['none','未着手'],['wait','部材待ち'],['wip','作業中']].map(function(o){ return '<option value="'+o[0]+'"'+(S.st===o[0] ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('')+'</select></label>')+'</div>';
+    (tab==='done' || tab==='closed' || tab==='skip' ? '' : '<label class="ch-field"><span>状態</span><select id="spSt">'+[['','全部'],['none','未着手'],['wait','部材待ち'],['picked','ピッキング済み'],['wip','作業中']].map(function(o){ return '<option value="'+o[0]+'"'+(S.st===o[0] ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('')+'</select></label>')+'</div>';
   var edit = tab!=='closed' && tab!=='skip', chk = edit && tab!=='nopart';
   var rows = list.map(function(x){
     var r = x.r, k = esc(x.k), made = spMade(r), left = spLeft(r), pct = r.qty>0 ? Math.min(100, Math.floor(made*100/r.qty)) : 0, gap = spDays(today, r.due), on = S.open===x.k;
@@ -22085,7 +22086,7 @@ function bindSetProg(){
   each('[data-sp-st]', 'change', async function(el){
     var k = el.getAttribute('data-sp-st'), v = el.value, r = S.d.rows[k]; el.disabled = true;
     if(v!=='done' && r && r.qty>0 && spMade(r)>=r.qty) showToast('できた数が発注数に届いているため、できあがりのままです。直すときは「くわしく」で数を取り消してください');
-    else if(v==='' && r && spMade(r)>0) showToast('できた数が入っているため、作業中になります');
+    else if((v==='' || v==='picked') && r && spMade(r)>0) showToast('できた数が入っているため、作業中になります');
     if(r) await spUpdate(function(cur){ var c = cur.rows[k]; if(!c) return false; c.st = v; });
     state.focusBusy = false; render();
   });

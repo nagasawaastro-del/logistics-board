@@ -11728,9 +11728,9 @@ function clientSetCheckHtml(cl, S){
     '</tbody></table></div>' : '';
   var fixedTxt = fixed.length ? '<div class="ch-note" style="margin-top:6px;">直したセット: '+fixed.map(function(x){ return esc(clientSetShortName(x.name) || x.code)+'(指示書 '+Object.keys(x.orig).map(function(k){ return '×'+formatNum(x.orig[k]); }).join('・')+' → '+Object.keys(x.parts).map(function(k){ return '×'+formatNum(x.parts[k]); }).join('・')+') <button type="button" class="vc-manage-toggle-btn" data-setchk-undo="'+esc(x.code)+'">元に戻す</button>'; }).join(' ・ ')+'</div>' : '';
   var newTxt = nw.length ? '<div class="ch-row" style="margin-top:6px;align-items:center;"><span class="ch-note">初めてのセット '+nw.length+'件(名前の数とも合っているか、名前に数がありません)</span><button type="button" class="ll-btn" data-setchk-addnew="1">この '+nw.length+'件を商品マスタに入れる</button></div>' : '';
-  var masterList = '<div style="margin-top:6px;"><button type="button" class="vc-manage-toggle-btn" id="chBomGo">この荷主の商品マスタ・JANラベルの再出力を開く</button></div>';
+  if(!bad.length && !nw.length && !fixed.length) return '<div style="font-size:13px;color:#067647;margin:0 0 10px;">✓ 部品の数は、全部のセット('+formatNum(L.length)+'件)が商品マスタと同じです</div>'; // 直す所が無ければ1行だけ(2026-12-25)
   var col = bad.length ? 'border:2px solid #FDA29B;background:#FEF3F2;' : 'border:1px solid #ABEFC6;background:#F6FEF9;';
-  return '<div style="'+col+'border-radius:10px;padding:10px 12px;margin:0 0 10px;">'+head+badTbl+fixedTxt+newTxt+masterList+
+  return '<div style="'+col+'border-radius:10px;padding:10px 12px;margin:0 0 10px;">'+head+badTbl+fixedTxt+newTxt+
     '<div class="pool-hint" style="margin-top:6px;">荷主の指示書の部品の数がときどき違うため、商品マスタ(一度確かめたセット)とセットの名前の数(「×2」「3個セット」「6本」「8P」)で確かめています。直した数は、この取込の指示書・使うもの・センターの札に入ります。</div></div>';
 }
 /* 商品マスタの一覧と、そこからの JAN ラベルの再出力(2026-12-24)。2026-12-25 に名前を「商品マスタ」にし、単品も構成部品数1で同じ一覧に並べた。商品ごとに枚数を入れ(絞り込んでも枚数は残る)、紙(A4・3列×10段)の何番目から貼るかをマス目で選ぶ。
@@ -11844,7 +11844,6 @@ function janRePrint(cl){
 }
 function bindClientSetBom(cl){
   var R = janReState(cl), q = document.getElementById('janReQ');
-  var go = document.getElementById('chBomGo'); if(go) go.addEventListener('click', function(){ state.clientTab = 'master'; render(); window.scrollTo(0, 0); });
   if(!q) return;
   q.addEventListener('input', function(){ R.q = q.value; janReSync(cl); });
   document.querySelectorAll('[data-janre-kind]').forEach(function(b){ b.addEventListener('click', function(){ R.kind = b.getAttribute('data-janre-kind'); janReSync(cl); }); });
@@ -11960,8 +11959,8 @@ function renderClientSetSheet(cl){
     (list.map(function(x){ var j = clientJan(x.code); return '<tr><td><b>'+esc(x.code)+'</b></td><td>'+esc(nameOf(x.code, x.name))+'</td><td class="num"><b>'+formatNum(x.qty)+'</b></td><td>'+(j ? esc(j) : '<span class="sk-minor">JAN なし</span>')+'</td></tr>'; }).join('') || '<tr><td colspan="4" class="empty-note">ありません</td></tr>')+'</tbody>'); };
   var orderTbl = '<div style="overflow:auto;max-height:560px;" data-keep-scroll="setOrder">'+clientSetOrderTable(T, nameOf, false, !!S.mode && !S.otherCount && !S.df)+'</div>';
   var nDone = S.slips.filter(function(x){ return x.done; }).length, qUndone = S.slips.reduce(function(a, x){ return a + (x.done ? 0 : x.qty); }, 0);
-  var slipView = !S.mode ? '<div class="pool-hint" style="margin:0 0 8px;">取り込んだファイルがありません。</div>' :
-    '<div class="ch-row" style="margin:0 0 8px;"><span class="ch-note">完了 <b>'+nDone+'</b> / '+S.slips.length+'伝票 ・ 未完了 <b>'+formatNum(qUndone)+'</b>個(未完了は請求に入りません)。1伝票ずつはここで、まとめては上の「✅ 未完了を完了にする」で入れます</span></div>'+
+  var slipView = !S.mode ? '' :
+    '<div class="ch-row" style="margin:0 0 8px;"><span class="ch-note">完了 <b>'+nDone+'</b> / '+S.slips.length+'伝票 ・ 未完了 <b>'+formatNum(qUndone)+'</b>個(未完了は請求に入りません)。1伝票ずつ入れるときは、下の表の完了日に入れます</span></div>'+
     '<div style="overflow:auto;max-height:520px;" data-keep-scroll="setSlips"><table class="report-table" style="font-size:13px;"><thead><tr><th>伝票(指示番号・PO)</th><th>作業日</th><th class="num">品番</th><th class="num">個数</th><th>完了日</th></tr></thead><tbody>'+
     (S.slips.map(function(x){ return '<tr><td><b>'+esc(x.no || '(番号なし)')+'</b></td><td>'+esc(String(x.date).replace(/-/g,'/'))+'</td><td class="num">'+formatNum(x.codes)+'</td><td class="num">'+formatNum(x.qty)+'</td><td><input type="date" data-set-done="'+esc(x.no)+'" value="'+esc(x.done)+'" style="width:140px;"></td></tr>'; }).join('') || '<tr><td colspan="5" class="empty-note">ありません</td></tr>')+'</tbody></table></div>';
   // 出荷先センターごと(2026-11-04): 組んだらその場でセンターの箱へ入れるための一覧
@@ -11971,41 +11970,50 @@ function renderClientSetSheet(cl){
   // ① 取り込んだファイルを選ぶ → ② そのファイルの指示書・ラベル・完了(2026-11-06 に画面を整理。前は選ぶ所と出す所が何か所もあり、ややこしかった)
   var perImp = clientSetPerImp(cl);
   var stPill = function(x){ var t = !x.allSlips ? ['—','#667085'] : !x.undone ? ['完了','#067647'] : x.undone===x.allSlips ? ['未完了','#B54708'] : ['途中','#175CD3']; return '<span style="display:inline-block;padding:1px 8px;border-radius:10px;border:1px solid '+t[1]+';color:'+t[1]+';font-size:12px;font-weight:700;">'+t[0]+'</span>'; };
-  var fileList = '<div style="overflow:auto;"><table class="report-table" style="font-size:13px;"><thead><tr><th></th><th>取込</th><th>ファイル</th><th class="num">伝票</th><th class="num">作る数</th><th>完了</th><th></th></tr></thead><tbody>'+
-    (perImp.map(function(x){ var on = x.id===S.mode;
-      return '<tr data-setimp-sel="'+esc(x.id)+'" style="cursor:pointer;'+(on ? 'background:rgba(99,102,241,.12);font-weight:700;' : '')+'"><td><input type="radio" name="chSetImpSel"'+(on ? ' checked' : '')+' tabindex="-1"></td><td>'+esc(fmtDateTime(x.at))+'</td><td>'+esc(x.file)+'</td><td class="num">'+formatNum(x.allSlips)+'</td><td class="num">'+formatNum(x.qty)+'</td><td>'+stPill(x)+' <span class="sk-minor">'+(x.allSlips - x.undone)+' / '+x.allSlips+'</span></td><td><button type="button" class="log-stop-btn" style="white-space:nowrap;" data-setimp-del="'+esc(x.id)+'" title="この指示書(取り込んだファイル)を消します">削除</button></td></tr>'; }).join('') || '<tr><td colspan="7" class="empty-note">この月の取込はありません</td></tr>')+
-    '</tbody></table></div>';
+  var fileTbl = function(list){ return '<div style="overflow:auto;"><table class="report-table" style="font-size:13px;"><thead><tr><th></th><th>取込</th><th>ファイル</th><th class="num">伝票</th><th class="num">作る数</th><th>完了</th></tr></thead><tbody>'+
+    list.map(function(x){ var on = x.id===S.mode;
+      return '<tr data-setimp-sel="'+esc(x.id)+'" style="cursor:pointer;'+(on ? 'background:rgba(99,102,241,.12);font-weight:700;' : '')+'"><td><input type="radio" name="chSetImpSel"'+(on ? ' checked' : '')+' tabindex="-1"></td><td style="white-space:nowrap;">'+esc(fmtDateTime(x.at))+'</td><td>'+esc(x.file)+'</td><td class="num">'+formatNum(x.allSlips)+'</td><td class="num">'+formatNum(x.qty)+'</td><td style="white-space:nowrap;">'+stPill(x)+' <span class="sk-minor">'+(x.allSlips - x.undone)+' / '+x.allSlips+'</span></td></tr>'; }).join('')+'</tbody></table></div>'; };
+  // 完了した指示書は折りたたむ。選んでいる物と、まだ終わっていない物だけをいつも出す(2026-12-25)
+  var isDone = function(x){ return x.allSlips>0 && !x.undone && x.id!==S.mode; }, open1 = perImp.filter(function(x){ return !isDone(x); }), done1 = perImp.filter(isDone);
+  var fileList = !perImp.length ? '<div class="empty-note">この月の取込はありません</div>' : fileTbl(open1)+
+    (done1.length ? '<details style="margin-top:8px;"><summary style="cursor:pointer;font-size:13px;font-weight:700;">ほかの完了した指示書('+done1.length+'件)</summary>'+fileTbl(done1)+'</details>' : '');
   var cur = perImp.filter(function(x){ return x.id===S.mode; })[0];
   var dfSw = '<div class="sub-switch" style="margin:0;">'+[['','全部'],['undone','未完了だけ'],['done','完了済みだけ']].map(function(x){ return '<button type="button" class="sub-switch-btn'+(S.df===x[0] ? ' active' : '')+'" data-set-df="'+x[0]+'">'+esc(x[1])+'</button>'; }).join('')+'</div>';
   var stepBox = 'border:1px solid var(--slate-200,#e4e7ec);border-radius:10px;padding:12px 14px;margin:0 0 12px;';
   var stepHead = function(n, t){ return '<div style="font-weight:700;margin:0 0 8px;"><span style="display:inline-block;width:22px;height:22px;line-height:22px;text-align:center;border-radius:50%;background:#4F46E5;color:#fff;font-size:12px;margin-right:6px;">'+n+'</span>'+t+'</div>'; };
+  // 選んだ指示書でする仕事を、1つずつ切り替えて出す(2026-12-25。前は印刷・完了・置き換え・CSV・一覧が1か所に並び、ごちゃついていた)
+  var job = c.setJob==='done' || c.setJob==='look' ? c.setJob : 'print', nJan = T.fin.reduce(function(a, F){ return a + (clientJan(F.code) ? F.qty : 0); }, 0);
+  if(view==='slips' || (view==='dest' && !T.hasCenter)) view = 'order';
+  var jobPrint = '<div class="ch-row" style="margin:0 0 8px;">'+
+      '<button type="button" class="add-btn" id="chSetPrint">🖨 指示書を印刷・PDF</button>'+
+      '<button type="button" class="add-btn" id="chJanPrint">🏷️ JANラベル '+formatNum(nJan)+'枚を印刷・PDF</button>'+
+      (T.hasCenter ? '<button type="button" class="add-btn" id="chSetDestPrint">📦 出荷先センターの札</button>' : '')+'</div>'+
+    '<details><summary style="cursor:pointer;font-size:13px;">JANラベルの印刷の設定(ずれの直し・使い始める位置)</summary>'+clientJanCfgHtml(true)+'</details>';
+  var jobDone = !cur ? '' : '<div class="ch-row" style="margin:0 0 10px;align-items:flex-end;"><label class="ch-field"><span>完了日</span><input type="date" id="chSetImpDate" value="'+esc(c.setBulkDate || todayStr())+'"></label>'+
+      (cur.undone ? '<button type="button" class="add-btn" data-setimp-done="'+esc(cur.id)+'|1">✅ このファイルの未完了 '+cur.undone+'伝票を完了にする</button>' : '<span class="ch-note" style="color:#067647;">✓ このファイルは全部完了しています</span>')+
+      (cur.allSlips && cur.undone<cur.allSlips ? '<button type="button" class="ll-btn" style="color:var(--slate-500);" data-setimp-done="'+esc(cur.id)+'|0">未完了に戻す</button>' : '')+'</div>'+slipView;
+  var jobLook = '<div class="sub-switch" style="margin:0 0 8px;">'+[['order','作業の順(作る数を直す)'],['fin','作るもの('+T.fin.length+')'],['parts','使うもの('+T.parts.length+')']].concat(T.hasCenter ? [['dest','出荷先センターごと('+T.dests.length+')']] : []).map(function(x){ return '<button type="button" class="sub-switch-btn'+(view===x[0] ? ' active' : '')+'" data-set-view="'+x[0]+'">'+esc(x[1])+'</button>'; }).join('')+'</div>'+
+    (view==='dest' ? destView : view==='parts' ? tbl(T.parts) : view==='fin' ? tbl(T.fin) : orderTbl)+
+    '<div class="pool-hint" style="margin-top:8px;">並びは商品名の順(指示書・JAN ラベルも同じ順)。品番が13桁ならそれを JAN に、そうでなければロジザードの在庫の JAN を使います。</div>';
   return '<div class="panel">'+
     '<div class="panel-title">セット指示書の作り直し</div>'+
     '<div style="'+stepBox+'">'+stepHead(1, '取り込んだファイルを選ぶ')+
       '<div class="ch-row" style="margin-bottom:8px;"><label class="ch-field"><span>月(その月に完了した指示書と、まだ完了していない指示書が出ます)</span><input type="month" id="chSetMonth" value="'+esc(S.month)+'"></label></div>'+
       fileList+'</div>'+
-    '<div style="'+stepBox+'">'+stepHead(2, esc(cur ? cur.file : S.label)+' を出す')+clientSetCheckHtml(cl, S)+
-      '<div class="ch-row" style="margin:0 0 8px;align-items:center;"><span class="ch-note">出すもの</span>'+dfSw+
-        (S.df ? '<span class="ch-note">'+(S.df==='done' ? '完了済み' : '未完了')+'の伝票だけを出します'+(S.mode ? '(作る数は「全部」で直します)' : '')+'</span>' : '')+'</div>'+
-      '<div class="ch-row" style="margin-bottom:6px;">'+
-        '<button type="button" class="add-btn" id="chSetPrint">🖨 指示書を印刷・PDF</button>'+
-        '<button type="button" class="add-btn" id="chJanPrint">🏷️ JANラベル '+formatNum(T.fin.reduce(function(a, F){ return a + (clientJan(F.code) ? F.qty : 0); }, 0))+'枚を印刷・PDF</button>'+
-        (T.hasCenter ? '<button type="button" class="add-btn" id="chSetDestPrint">📦 出荷先センターの札</button>' : '')+
-        (cur ? '<button type="button" class="ll-btn" data-setimp-replace="'+esc(cur.id)+'" title="指示書の中身が間違っていたとき、直したファイルでこの指示書を入れ替えます(完了日は残します)">🔁 直したファイルで置き換える</button>' : '')+
-        '<button type="button" class="ll-btn" id="chSetBomCsv" title="ロジザードZEROの「セット構成マスタ」の取込用(セット構成区分 03 = セットで扱う)">📤 ロジザードのセット構成マスタCSV</button>'+
-        '<span class="ch-note">作るもの <b>'+T.fin.length+'品番・'+formatNum(totalSets)+'個</b> ・ 使うもの '+T.parts.length+'品番</span>'+
-      '</div>'+
-      (cur ? '<div class="ch-row" style="margin:4px 0 6px;align-items:flex-end;"><label class="ch-field"><span>完了日</span><input type="date" id="chSetImpDate" value="'+esc(c.setBulkDate || todayStr())+'"></label>'+
-        (cur.undone ? '<button type="button" class="ll-btn" data-setimp-done="'+esc(cur.id)+'|1">✅ このファイルの未完了 '+cur.undone+'伝票を完了にする</button>' : '<span class="ch-note" style="color:#067647;">✓ このファイルは全部完了しています</span>')+
-        (cur.allSlips && cur.undone<cur.allSlips ? '<button type="button" class="ll-btn" style="color:var(--slate-500);" data-setimp-done="'+esc(cur.id)+'|0">未完了に戻す</button>' : '')+
-        '<span class="ch-note">1伝票ずつは下の「伝票ごとの完了日」で</span></div>' : '')+
-      '<details style="margin:0 0 10px;"><summary style="cursor:pointer;font-size:13px;">JANラベルの印刷の設定(ずれの直し・使い始める位置)</summary>'+
-      clientJanCfgHtml(true)+'</details>'+
-    '</div>'+
-    '<div class="sub-switch" style="margin:0 0 8px;">'+[['order','作業の順(完成品と部品)'],['slips','伝票ごとの完了日('+S.slips.length+')'],['fin','作るもの('+T.fin.length+')'],['parts','使うもの('+T.parts.length+')']].concat(T.hasCenter ? [['dest','出荷先センターごと('+T.dests.length+')']] : []).map(function(x){ return '<button type="button" class="sub-switch-btn'+(view===x[0] ? ' active' : '')+'" data-set-view="'+x[0]+'">'+esc(x[1])+'</button>'; }).join('')+'</div>'+
-    (S.otherCount ? '<div class="pool-hint" style="margin:0 0 8px;">この取込のうち <b>'+S.otherCount+'伝票</b> は、ほかの月に完了しているので出していません。そのため、ここでは作る数を直せません(完了日を入れる前の月か、すべて出る月で直してください)。</div>' : '')+
-    (view==='dest' && T.hasCenter ? destView : view==='slips' ? slipView : clientFoldOpen('setList:'+view, '商品コードの明細('+(view==='parts' ? T.parts.length : T.fin.length)+'品番)'+(view==='order' ? '・作る数を直す' : ''))+(view==='parts' ? tbl(T.parts) : view==='fin' ? tbl(T.fin) : orderTbl)+'</details>')+
-    '<div class="pool-hint" style="margin-top:8px;">並びは商品名の順(指示書・JAN ラベルも同じ順)。品番が13桁ならそれを JAN に、そうでなければロジザードの在庫の JAN を使います。</div>'+
+    (!cur ? '' : '<div style="'+stepBox+'">'+stepHead(2, esc(cur.file))+
+      '<div class="ch-row" style="margin:0 0 10px;align-items:center;gap:6px 16px;">'+stPill(cur)+'<span style="font-size:13px;">作るもの <b>'+T.fin.length+'品番・'+formatNum(totalSets)+'個</b></span><span style="font-size:13px;">使うもの <b>'+T.parts.length+'品番</b></span><span style="font-size:13px;">完了 <b>'+(cur.allSlips - cur.undone)+' / '+cur.allSlips+'</b>伝票</span></div>'+
+      clientSetCheckHtml(cl, S)+
+      (S.otherCount ? '<div class="pool-hint" style="margin:0 0 8px;">この取込のうち <b>'+S.otherCount+'伝票</b> は、ほかの月に完了しているので出していません。そのため、ここでは作る数を直せません(完了日を入れる前の月か、すべて出る月で直してください)。</div>' : '')+
+      '<div class="ch-row" style="margin:0 0 10px;gap:8px;">'+[['print','🖨 印刷する'],['done','✅ 完了にする'],['look','🔍 中身を見る・直す']].map(function(x){ return '<button type="button" class="jr-tab'+(job===x[0] ? ' on' : '')+'" data-set-job="'+x[0]+'" aria-pressed="'+(job===x[0])+'">'+x[1]+'</button>'; }).join('')+'</div>'+
+      '<div class="ch-row" style="margin:0 0 10px;align-items:center;"><span class="ch-note" style="padding:0;">対象の伝票</span>'+dfSw+
+        (S.df ? '<span class="ch-note" style="padding:0;"><b style="color:#B54708;">'+(S.df==='done' ? '完了済み' : '未完了')+'の伝票だけ</b>です'+(job==='look' ? '(作る数は「全部」で直します)' : '')+'</span>' : '')+'</div>'+
+      (job==='done' ? jobDone : job==='look' ? jobLook : jobPrint)+
+      '<details style="margin:12px 0 0;border-top:1px solid var(--paper-line);padding-top:10px;"><summary style="cursor:pointer;font-size:13px;">そのほか(直したファイルで置き換える・ロジザード用のCSV・削除)</summary>'+
+        '<div class="ch-row" style="margin:8px 0 0;align-items:center;">'+
+          '<button type="button" class="ll-btn" data-setimp-replace="'+esc(cur.id)+'" title="指示書の中身が間違っていたとき、直したファイルでこの指示書を入れ替えます(完了日は残します)">🔁 直したファイルで置き換える</button>'+
+          '<button type="button" class="ll-btn" id="chSetBomCsv" title="ロジザードZEROの「セット構成マスタ」の取込用(セット構成区分 03 = セットで扱う)">📤 ロジザードのセット構成マスタCSV</button>'+
+          '<button type="button" class="log-stop-btn" style="white-space:nowrap;" data-setimp-del="'+esc(cur.id)+'" title="この指示書(取り込んだファイル)を消します">この指示書を削除</button></div></details>'+
+    '</div>')+
   '</div>';
 }
 /* 取込ごとの数(取込ごとに指示書・ラベルを用意する一覧用)。選んでいる取込を一時的に切り替えて数える */
@@ -12644,6 +12652,7 @@ function bindClientHub(){
     finally{ c.setDoneFilter = keepDf2; render(); }
     showToast(on ? nos.length+'伝票を完了にしました' : nos.length+'伝票を未完了に戻しました');
   }); });
+  document.querySelectorAll('[data-set-job]').forEach(function(el){ el.addEventListener('click', function(){ c.setJob = el.getAttribute('data-set-job'); render(); }); });
   document.querySelectorAll('[data-set-view]').forEach(function(el){ el.addEventListener('click', function(){ c.setView = el.getAttribute('data-set-view'); render(); }); });
   document.querySelectorAll('[data-set-df]').forEach(function(el){ el.addEventListener('click', function(){ c.setDoneFilter = el.getAttribute('data-set-df'); render(); }); });
   var sf = document.getElementById('chSetFrom'), stt = document.getElementById('chSetTo');
@@ -19339,14 +19348,14 @@ document.addEventListener('click', function(ev){
    モニターには出さない(押す人がいないため)。確認画面が出ている間は、閉じてから出す */
 var WHATS_NEW_KEY = 'll-whats-new-seen';
 var WHATS_NEW = [
+  { id:'2026-12-25c', date:'12月25日', items:[
+    ['荷主ページの「セット指示書」を整理しました', '指示書を選んだあとは「印刷する」「完了にする」「中身を見る・直す」を押して切り替えます。完了した指示書は折りたたみました。置き換え・ロジザード用のCSV・削除は「そのほか」にあります。']
+  ]},
   { id:'2026-12-25b', date:'12月25日', items:[
     ['荷主ページに「商品マスタ」のタブを作りました', 'JANラベルの再出力もここからできます(前は「セット指示書」の一番下にありました)。タブは「作業」「実績」「お金」の組に分け、並びも変えました。']
   ]},
   { id:'2026-12-25a', date:'12月25日', items:[
     ['荷主ページの「構成部品マスタ」を「商品マスタ」に変えました', 'セットと単品が1つの一覧に並びます(単品は構成部品数1)。JANラベルの再出力も、今までどおりここからできます。']
-  ]},
-  { id:'2026-12-24e', date:'12月24日', items:[
-    ['JANラベルの再出力で、単品も出せるようになりました', '荷主ページの「商品マスタ」で「単品」を押すと、セットの部品と単品商品のラベルを、枚数と始める位置を選んで出せます。']
   ]}
 ];
 var whatsNewDone = false; // 印を保存できない端末でも、開いている間に何度も出さない

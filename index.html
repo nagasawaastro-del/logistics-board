@@ -1734,6 +1734,7 @@ body.tpick-cam-on .modal-card{ padding-bottom:calc(var(--tpick-cam-h, 280px) + 2
 .client-hub .ch-field>span{font-size:12px;color:var(--slate-500);}
 .client-hub input[type=month],.client-hub input[type=date],.client-hub input[type=number],.client-hub input[type=text],.client-hub select,.client-hub textarea{border:1px solid var(--paper-line);border-radius:8px;padding:7px 9px;font-size:14px;font-family:inherit;}
 .client-hub .report-table input,.client-hub .report-table select{padding:4px 6px;font-size:13px;}
+@media screen{ .vca-table td.sk-note{min-width:170px;} }
 .sp-table td{vertical-align:middle;} .sp-table th{white-space:nowrap;} .sp-table th.num{text-align:right;} .sp-item{min-width:170px;} .sp-memo{font-size:12px;color:#B54708;overflow-wrap:anywhere;} html[data-app-theme="dark"] .sp-memo{color:#FDB022;} .client-hub .sp-table input.sp-n{width:76px;min-height:38px;text-align:right;font-size:16px;} .client-hub .sp-table select{min-height:38px;} .sp-bar{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin:0 0 10px;font-size:14px;} .client-hub .sp-table input.sp-chk{width:22px;height:22px;} .sp-btn{margin-right:0;white-space:nowrap;} .hd-chip.sp-hot{background:#FEE4E2;color:#B42318;font-weight:700;} html[data-app-theme="dark"] .hd-chip.sp-hot{background:rgba(240,68,56,.24);color:#FDA29B;}
 @media (max-width:720px){ .sp-table,.sp-table tbody{display:block;} .sp-table thead{display:none;} .sp-table tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:10px 0;border-bottom:1px solid var(--paper-line);} .sp-table td,html:not([data-app-theme="dark"]) .sp-table td{border-bottom:0;padding:0;} .sp-table td.sp-item{flex:1 1 65%;min-width:0;} .sp-table td[data-l]::before{content:attr(data-l) ' ';font-size:12px;color:var(--slate-500);} .sp-table .hbar{display:none;} .sp-table td.num .sk-minor{display:inline;margin-left:4px;} .sp-table .sp-detail{padding:10px;background:var(--paper-100);} .sp-table .sp-detail td{flex:1 1 100%;} }
 .sp-detail td{background:var(--paper-100);} .sp-hist{font-size:13px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;} .sp-made{border:1px solid var(--paper-line);border-radius:8px;padding:4px 8px;background:var(--paper-50);} .sp-made button{border:0;background:none;color:#B42318;font-size:12px;text-decoration:underline;cursor:pointer;min-height:28px;} html[data-app-theme="dark"] .sp-made button{color:#FDA29B;}
@@ -9829,6 +9830,9 @@ function tpickPrintGroups(groups, fileTitle){
                 '<td class="scode">└ <b>'+esc(c.code)+'</b> '+esc(c.name)+' <span class="per">'+setBomPerText(c.per, c.y)+'</span></td>'+
                 '<td class="sinfo"><div class="sloc">'+esc(c.locs || '棚なし')+'</div><div class="sstk'+(c.short ? ' warn' : '')+'">'+esc(c.stockText)+'</div></td><td class="q sq">'+formatNum(c.need)+'</td><td class="chk"></td></tr>';
             }).join('')+(it.subs.note ? '<tr class="sub"><td></td><td class="c">'+(it.subs.list.length ? '' : '部品')+'</td><td></td><td colspan="4" class="scode">└ '+esc(it.subs.note)+'</td></tr>' : '')) : '')+
+          (it.picked && it.picked.length ? '<tr class="sub coop"><td></td><td class="c">発注</td><td colspan="'+(hasSubs ? 5 : 4)+'" class="scode"><b>ピッキング済みの発注書あり</b> '+it.picked.map(function(x){
+            return '発注 <b>'+esc(x.r.no)+'</b> '+formatNum(x.left)+'個(納期 '+esc(todoDateLabel(x.r.due))+')'+(x.r.memo ? ' '+esc(x.r.memo) : '');
+          }).join(' ・ ')+'</td></tr>' : '')+
           (it.coop && it.coop.length ? '<tr class="sub coop"><td></td><td class="c">生協</td><td colspan="'+(hasSubs ? 5 : 4)+'" class="scode">'+it.coop.map(function(x){
             return '<b>'+esc(coopDate(x.date))+' '+esc(coopPartyShort(x.party))+'</b> '+esc(x.subject);
           }).join(' ・ ')+'</td></tr>' : '')+'</tbody>';
@@ -9964,10 +9968,17 @@ async function tpickPrintSaved(taskId, bids, src, skipBomCheck){
   var bs = tpickBatchesForTask(sv.tp, sv.wv, taskId).filter(function(b){ return bids.indexOf(b.id)!==-1; });
   var d = sv.date || todayStr();
   var coop = bs.some(function(b){ return b.who==='lift'; }) ? await tpickCoopActive(d) : {};
+  // SET の行に、部品を集め終わった(状態が「ピッキング済み」の)発注書を出す(2026-12-26)
+  var isSet = function(it){ return String(it.b||'').trim().toUpperCase()==='SET'; }, hasSet = bs.some(function(b){ return b.who==='office' && b.items.some(isSet); }), ords = null;
+  if(hasSet){
+    var SP = spState(); window.storage.forget(SET_PROG_KEY); // ほかの端末が直前に変えた状態も入れる
+    await spEnsure(true); ords = SP.bad ? null : spOrdersByCode();
+  }
+  var pickedFor = function(who, it){ return who==='office' && ords && isSet(it) ? (ords[it.c] || []).filter(function(x){ return x.s==='picked'; }) : null; };
   tpickPrintGroups(bs.map(function(b){
     return { label: b.label+'('+(TPICK_WHO_TITLE[b.who] || 'リフトマン用')+')', biz: taskById(taskId).name, day: parseInt(d.slice(5,7),10)+'/'+parseInt(d.slice(8),10),
-      items: b.items.map(function(it){ return { block: it.b, loc: it.l, code: it.c, name: it.n, quality: it.q, qty: it.qty, subs: b.who==='office' ? setBomSubsFor(it, b.items) : null, coop: tpickCoopFor(coop, b.who, it) }; }),
-      footHtml: b.who==='office' ? setBomTotalsPrintHtml(b.items) : '' };
+      items: b.items.map(function(it){ return { block: it.b, loc: it.l, code: it.c, name: it.n, quality: it.q, qty: it.qty, subs: b.who==='office' ? setBomSubsFor(it, b.items) : null, coop: tpickCoopFor(coop, b.who, it), picked: pickedFor(b.who, it) }; }),
+      footHtml: b.who==='office' ? setBomTotalsPrintHtml(b.items)+(hasSet && !ords && b.items.some(isSet) ? '<div class="foot warn">ピッキング済みの発注書は、読み込めなかったため出していません(セット生産の進捗で確かめてください)</div>' : '') : '' };
   }), 'トータルピッキングリスト_'+taskById(taskId).name+'_'+d);
 }
 /* 取込ごとに、トータルピッキングを「使わない」にする/戻す(VC で使わないときなど。2026-10-21)。
@@ -14044,6 +14055,25 @@ function vcAllocArrival(p){
   var parts = L.length ? null : vcAllocPartsCheck(p, Math.max(0, left));
   return { lines: L.map(dl), total: total, known: true, left: left, parts: parts, text: L.length ? L.map(dl).join('、')+(left>0 ? ' 入荷しても '+formatNum(left)+'足りない' : ' 入荷で足りる') : '入荷予定なし'+(parts ? '(部品: '+parts.verdict+' '+parts.items.map(function(it){ return it.code+' '+it.text; }).join('・')+')' : '') };
 }
+/* 在庫が足りない品番の、セットの発注(2026-12-26)。発注を足すと VC の数に足りるか、できた分だけで足りるか、まだ集めていない発注の部品が在庫にあるかを見る。
+   発注の数は、在庫に入る前の全部の数(できた分 + 残り)。部品の在庫(高屋+丹南の棚。引当を引いた数)は、発注1つの全部の数を作るのに要る数と比べる。無ければ null */
+function vcAllocSetOrders(p){
+  if(p.auto) return null;
+  var by = spOrdersByCode(), L = (by && by[p.code]) || []; if(!L.length) return null;
+  var lzP = (((state.vcAllocData || {}).stock || {}).logizard || {}).products || {};
+  var lack = Math.max(0, p.qty - Math.max(0, p.takaya) - Math.max(0, p.tannan)), made = 0, all = 0;
+  var lines = L.map(function(x){
+    made += x.made; all += Math.max(x.r.qty, x.made);
+    var ready = x.s==='picked' || x.s==='wip' || x.s==='done', short = ready ? [] : spParts(x.r.no).filter(function(q){ return spShelfFree(lzP, q[0], 'takaya') + spShelfFree(lzP, q[0], 'tannan') < q[2]; }).map(function(q){ return q[0]; });
+    return { no: x.r.no, due: x.r.due, qty: x.r.qty, made: x.made, left: x.left, s: x.s, ready: ready, short: short };
+  });
+  var v = made>=lack ? 'made' : all>=lack ? 'ok' : 'short';
+  var verdict = !lack ? '高屋と丹南を合わせると足りる' : v==='made' ? 'できた分で足りる' : v==='ok' ? '発注を作れば足りる' : '発注を足しても '+formatNum(lack-all)+' 足りない';
+  var part = function(x){ return x.s==='done' ? '' : x.ready ? '部品は集め終わり' : x.short.length ? '部品が足りない: '+x.short.join('・') : '部品の在庫あり'; };
+  lines.forEach(function(x){ x.part = part(x); });
+  return { lack: lack, level: v==='short' && lack ? 'short' : v==='made' || !lack ? 'ok' : 'wait', verdict: verdict, lines: lines,
+    text: (lack ? 'あと '+formatNum(lack)+' 必要・' : '')+verdict+'('+lines.map(function(x){ return '発注'+x.no+' 納期'+todoDateLabel(x.due)+' '+formatNum(x.qty)+'個'+(x.made ? '(できた '+formatNum(x.made)+')' : '')+' '+SET_PROG_STATES[x.s]+(x.part ? ' '+x.part : ''); }).join('、')+')' };
+}
 /* 入荷予定の無い品番は、セット構成の部品の在庫と入荷予定を見る(2026-11-09)。need = 足りない数(在庫で出せない分) */
 function vcAllocPartsCheck(p, need){
   var pats = setBomPatterns(((state.setBom && state.setBom.sets) || {})[p.code]);
@@ -14080,7 +14110,7 @@ function vcAllocUnstocked(p){
 }
 function vcAllocOtherRows(calc, kind){
   var by = {}; calc.products.forEach(function(p){ by[p.code] = p; });
-  return vcAllocOtherRowsBase(calc, kind).map(function(r){ var p = by[r.code]; if(p && !p.auto){ var a = vcAllocArrival(p); if(a.known) r.note = (r.note ? r.note+' / ' : '')+'入荷予定: '+a.text; var u = vcAllocUnstocked(p); if(u) r.note = (r.note ? r.note+' / ' : '')+'未入庫かも: '+u.text; } return r; });
+  return vcAllocOtherRowsBase(calc, kind).map(function(r){ var p = by[r.code]; if(p && !p.auto){ var a = vcAllocArrival(p); if(a.known) r.note = (r.note ? r.note+' / ' : '')+'入荷予定: '+a.text; var so = vcAllocSetOrders(p); if(so) r.note = (r.note ? r.note+' / ' : '')+'セットの発注: '+so.text; var u = vcAllocUnstocked(p); if(u) r.note = (r.note ? r.note+' / ' : '')+'未入庫かも: '+u.text; } return r; });
 }
 function vcAllocOtherRowsBase(calc, kind){
   var ps = calc.products.filter(function(p){ return p.site!=='takaya' && p.site!=='tannan' && (!kind || kind==='all' || p.kind===kind); });
@@ -14532,7 +14562,7 @@ function renderVcAlloc(){
     return '<div class="mgr-wrap shukei-wrap"><div class="panel"><div class="panel-title">📦 VC引き当て</div><div class="pool-hint">読み込み中…</div></div></div>';
   }
   var d = state.vcAllocData;
-  vcArrivalLoad(); shukeiRecvRecentLoad(); // 最近の仕入(未入庫かもの目安)
+  vcArrivalLoad(); spEnsure(); shukeiRecvRecentLoad(); // セットの発注・最近の仕入(未入庫かもの目安)
   if((!state.setBom || !state.logiStock) && !state.vcaSetLoading){ state.vcaSetLoading = true; Promise.all([setBomLoad(), logiStockLoad()]).then(function(){ state.vcaSetLoading = false; render(); }); }
   var order = d.order;
   if(order && order.lines) ensureShukeiProductMaster(Object.keys(order.lines.reduce(function(a,l){ a[l[0]] = 1; return a; }, {})));
@@ -14600,6 +14630,9 @@ function renderVcAllocDash(calc){
       (function(){ var U = calc.products.filter(function(p){ return vcAllocUnstocked(p); }); if(!U.length) return '';
         var nl = U.filter(function(p){ return vcAllocUnstocked(p).likely; }).length;
         return '<div class="vca-card"><div class="vca-card-label">未入庫かも</div><div class="vca-card-val" style="color:#B54708;">'+formatNum(U.length)+'品番</div><div class="vca-card-sub">足りない品番のうち、弥生の在庫がロジザードより多い(最近の仕入あり '+nl+')。'+esc(U.slice(0, 4).map(function(p){ return p.code; }).join('・'))+(U.length>4 ? ' ほか' : '')+'</div></div>'; })()+
+      (function(){ var O = calc.products.map(function(p){ return { p: p, o: vcAllocSetOrders(p) }; }).filter(function(x){ return x.o; }); if(!O.length) return '';
+        var ok = O.filter(function(x){ return x.o.level!=='short'; });
+        return '<div class="vca-card"><div class="vca-card-label">セットの発注がある</div><div class="vca-card-val">'+formatNum(O.length)+'品番</div><div class="vca-card-sub">足りない品番のうち、セットの発注がある物(発注を作れば足りる '+ok.length+')。'+esc(O.slice(0, 4).map(function(x){ return x.p.code; }).join('・'))+(O.length>4 ? ' ほか' : '')+'</div></div>'; })()+
       (nSite.handled ? card('確認して対応を決めた', formatNum(nSite.handled)+'品番', Object.keys(byHandling).map(function(h){ return esc(h)+' '+byHandling[h]; }).join('・')) : '')+
       card('振り分け番号別', Object.keys(byGroup).sort().map(function(g){ return '<span class="vca-grp">'+esc(g)+'</span>'+formatNum(byGroup[g]); }).join(' '), '数量(ピース)')+
     '</div>'+
@@ -14631,8 +14664,8 @@ function vcAllocSetParts(code, qty){
 }
 function vcAllocSetRowHtml(p, qty){
   var S = vcAllocSetParts(p.code, qty);
-  if(!S) return '<tr class="vca-setbom"><td></td><td colspan="12"><span style="color:#B42318;">セット構成の登録がありません</span> <span class="sk-minor">(管理 → セット構成 で「'+esc(p.code)+'」の部品を登録すると、ここに部品と在庫が出ます)</span></td></tr>';
-  return '<tr class="vca-setbom"><td></td><td colspan="12"><div style="font-size:12px;font-weight:700;margin-bottom:2px;">🧩 セットの部品('+(S.extra ? setBomQtyText(qty, S.extra)+'セット分・'+formatNum(S.extra)+'は入庫' : formatNum(qty)+'セット分')+(S.name ? '・'+esc(S.name) : '')+(S.more ? '・ほかのパターン '+S.more+'つ' : '')+')</div>'+
+  if(!S) return '<tr class="vca-setbom"><td></td><td colspan="13"><span style="color:#B42318;">セット構成の登録がありません</span> <span class="sk-minor">(管理 → セット構成 で「'+esc(p.code)+'」の部品を登録すると、ここに部品と在庫が出ます)</span></td></tr>';
+  return '<tr class="vca-setbom"><td></td><td colspan="13"><div style="font-size:12px;font-weight:700;margin-bottom:2px;">🧩 セットの部品('+(S.extra ? setBomQtyText(qty, S.extra)+'セット分・'+formatNum(S.extra)+'は入庫' : formatNum(qty)+'セット分')+(S.name ? '・'+esc(S.name) : '')+(S.more ? '・ほかのパターン '+S.more+'つ' : '')+')</div>'+
     '<table style="width:100%;font-size:12px;border-collapse:collapse;">'+S.items.map(function(it){
       return '<tr><td style="padding:2px 6px;white-space:nowrap;"><b>'+esc(it.code)+'</b></td><td style="padding:2px 6px;">'+esc(it.name)+'</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;">'+setBomPerText(it.per, S.y)+' → <b>'+formatNum(it.need)+'</b></td>'+
         '<td style="padding:2px 6px;white-space:nowrap;'+(it.stock.short ? 'color:#B42318;font-weight:700;' : '')+'">'+esc(it.stock.text)+'</td><td style="padding:2px 6px;" class="sk-minor">'+esc(it.stock.locs || '')+'</td></tr>';
@@ -14645,9 +14678,10 @@ function renderVcAllocTable(calc, kind){
   else rows.sort(function(a,b){ return shukeiCompareValues(vcAllocSortValue('group',a), vcAllocSortValue('group',b), 'asc') || (b.qty-a.qty) || shukeiCompareValues(a.p.code, b.p.code, 'asc'); });
   if(state.vcAllocOnlyCheck) rows = rows.filter(function(r){ return !r.p.site || r.p.site==='split' || r.p.overridden; });
   if(state.vcAllocOnlyUnstocked) rows = rows.filter(function(r){ return !!vcAllocUnstocked(r.p); });
+  if(state.vcAllocOnlySet) rows = rows.filter(function(r){ return !!vcAllocSetOrders(r.p); });
   var editable = !isReadOnlyAccount();
   var cols = [['振り分け番号','group',' num'],['品番','code',''],['商品名','name',''],['発注数','qty',' num'],['入数','pack',' num'],['ケース数','cases',' num'],['高屋','takaya',' num'],['丹南','tannan',' num'],['倉庫','site','']];
-  var head = '<tr><th class="sk-no">No</th>'+cols.map(function(c){ return '<th class="shukei-sortable'+c[2]+'" data-vca-sort="'+c[1]+'" title="押すと「'+esc(c[0])+'」で並び替え">'+esc(c[0])+shukeiSortMark(sort, c[1])+'</th>'; }).join('')+'<th>入荷予定</th><th title="弥生の在庫がロジザードより多い倉庫(入ったのに、まだロジザードへ入庫していないかもしれない)">未入庫かも</th><th>備考</th></tr>';
+  var head = '<tr><th class="sk-no">No</th>'+cols.map(function(c){ return '<th class="shukei-sortable'+c[2]+'" data-vca-sort="'+c[1]+'" title="押すと「'+esc(c[0])+'」で並び替え">'+esc(c[0])+shukeiSortMark(sort, c[1])+'</th>'; }).join('')+'<th>入荷予定</th><th title="まだ在庫に入っていないセットの発注(セット生産の進捗)">セットの発注</th><th title="弥生の在庫がロジザードより多い倉庫(入ったのに、まだロジザードへ入庫していないかもしれない)">未入庫かも</th><th>備考</th></tr>';
   var unCell = function(p){
     var u = vcAllocUnstocked(p);
     if(!u) return '<td></td>';
@@ -14672,6 +14706,13 @@ function renderVcAllocTable(calc, kind){
     }
     return '<td style="white-space:nowrap;font-size:12px;">'+a.lines.slice(0, 3).map(function(x){ return '<div>'+esc(x)+'</div>'; }).join('')+(a.lines.length>3 ? '<div class="sk-minor">ほか'+(a.lines.length-3)+'件</div>' : '')+'<div style="font-weight:700;color:'+(a.left>0 ? '#B42318' : '#067647')+';">'+(a.left>0 ? '入荷しても '+formatNum(a.left)+' 足りない' : '入荷で足りる')+'</div></td>';
   };
+  var setCell = function(p){
+    if(p.auto) return '<td></td>';
+    if(!spState().d) return '<td class="sk-minor">'+(spState().bad ? '読めませんでした' : '読み込み中…')+'</td>';
+    var o = vcAllocSetOrders(p); if(!o) return '<td></td>';
+    return '<td style="font-size:12px;min-width:190px;"><div style="font-weight:700;color:'+({ ok:'#067647', wait:'#B54708', short:'#B42318' })[o.level]+';">'+esc(o.verdict)+'</div>'+(o.lack ? '<div class="sk-minor">在庫のほかに '+formatNum(o.lack)+'個 必要</div>' : '')+
+      o.lines.map(function(x){ return '<div style="margin-top:3px;"><b>'+esc(todoDateLabel(x.due))+'</b> '+formatNum(x.qty)+'個'+(x.made ? '(できた '+formatNum(x.made)+')' : '')+' <b>'+SET_PROG_STATES[x.s]+'</b><div class="sk-minor">発注 '+esc(x.no)+(x.part ? ' ・ <span'+(x.short.length ? ' style="color:#B42318;font-weight:700;"' : '')+'>'+esc(x.part)+'</span>' : '')+'</div></div>'; }).join('')+'</td>';
+  };
   var sumQty = 0;
   var body = rows.map(function(r, i){
     var p = r.p;
@@ -14692,17 +14733,18 @@ function renderVcAllocTable(calc, kind){
       '<td class="num">'+(p.casesUp===null ? '' : formatNum(p.casesUp))+'</td>'+
       '<td class="num'+(p.site==='takaya' ? ' vca-use' : '')+'">'+formatNum(p.takaya)+'</td>'+
       '<td class="num'+(p.site==='tannan' ? ' vca-use' : '')+'">'+formatNum(p.tannan)+'</td>'+
-      '<td>'+vcAllocSiteBadge(p)+sel+'</td>'+arrCell(p)+unCell(p)+
+      '<td>'+vcAllocSiteBadge(p)+sel+'</td>'+arrCell(p)+setCell(p)+unCell(p)+
       '<td class="sk-note">'+((ov && editable)
         ? '<input type="text" class="vca-note-in no-print" data-vca-note="'+esc(p.code)+'" value="'+esc(p.memo)+'" placeholder="備考を入力" title="自動の備考: '+esc(vcAllocNote(p))+'" style="width:100%;min-width:160px;font-size:12px;"><span class="print-only">'+esc(p.memo)+'</span>'
         : esc(vcAllocNoteText(p)))+'</td>'+
     '</tr>'+(vcAllocIsSet(p) ? vcAllocSetRowHtml(p, r.qty) : '');
-  }).join('') || '<tr><td colspan="13" class="empty-note">品番がありません</td></tr>';
-  body += '<tr class="sk-total"><td></td><td colspan="3">合計 '+formatNum(rows.length)+'行</td><td class="num">'+formatNum(sumQty)+'</td><td colspan="8"></td></tr>';
+  }).join('') || '<tr><td colspan="14" class="empty-note">品番がありません</td></tr>';
+  body += '<tr class="sk-total"><td></td><td colspan="3">合計 '+formatNum(rows.length)+'行</td><td class="num">'+formatNum(sumQty)+'</td><td colspan="9"></td></tr>';
   var label = kind==='case' ? 'ケース引当' : 'ピース引当';
   return '<div class="no-print" style="display:flex;gap:12px;align-items:center;margin-bottom:8px;flex-wrap:wrap;">'+
       '<label><input type="checkbox" id="vcaOnlyCheck"'+(state.vcAllocOnlyCheck?' checked':'')+'> 要確認・分ける・変更した品番だけ表示</label>'+
       '<label title="弥生の在庫がロジザードより多い倉庫がある品番(表の「未入庫かも」の列に出ている品番)"><input type="checkbox" id="vcaOnlyUnstocked"'+(state.vcAllocOnlyUnstocked?' checked':'')+'> 未入庫かもの品番だけ表示</label>'+
+      '<label title="在庫が足りない品番のうち、まだ在庫に入っていないセットの発注がある品番"><input type="checkbox" id="vcaOnlySet"'+(state.vcAllocOnlySet?' checked':'')+'> セットの発注がある品番だけ表示</label>'+
       (editable ? (function(){
         var sr = vcAllocSheetRows(calc, kind);
         return ['takaya','tannan'].map(function(k){
@@ -14784,6 +14826,8 @@ function bindVcAlloc(){
   if(oc) oc.addEventListener('change', function(){ state.vcAllocOnlyCheck = oc.checked; render(); });
   var ou = document.getElementById('vcaOnlyUnstocked');
   if(ou) ou.addEventListener('change', function(){ state.vcAllocOnlyUnstocked = ou.checked; render(); });
+  var vos = document.getElementById('vcaOnlySet');
+  if(vos) vos.addEventListener('change', function(){ state.vcAllocOnlySet = vos.checked; render(); });
   var sr = document.getElementById('vcaSortReset');
   if(sr) sr.addEventListener('click', function(){ state.vcAllocSort = null; render(); });
   document.querySelectorAll('[data-vca-sort]').forEach(function(el){
@@ -18548,10 +18592,10 @@ var CSV_EXPORTERS = {
       calc.dests.slice().sort(function(a,b){ return b.qty-a.qty; }).forEach(function(x){ rows.push([x.id, x.name, x.group||'', Object.keys(x.pos).length, x.lines, x.qty]); });
       downloadCSV('VC引当_出荷先別_'+day+'.csv', rows); return;
     }
-    var rows2 = [['区分','振り分け番号','品番','商品名','発注数','品番計','入数','ケース数','高屋の在庫','丹南の在庫','倉庫','入荷予定','未入庫かも','備考']];
+    var rows2 = [['区分','振り分け番号','品番','商品名','発注数','品番計','入数','ケース数','高屋の在庫','丹南の在庫','倉庫','入荷予定','セットの発注','未入庫かも','備考']];
     calc.rows.filter(function(r){ return tab==='dash' || r.p.kind===tab; })
       .sort(function(a,b){ return shukeiCompareValues(vcAllocSortValue('group',a), vcAllocSortValue('group',b), 'asc') || (b.qty-a.qty) || shukeiCompareValues(a.p.code, b.p.code, 'asc'); })
-      .forEach(function(r){ var p = r.p; rows2.push([p.kind==='case' ? 'ケース' : 'ピース', r.group, p.code, p.name, r.qty, p.qty, p.pack||'', p.casesUp===null ? '' : p.casesUp, p.takaya, p.tannan, vcAllocSiteLabel(p), p.auto ? '' : vcAllocArrival(p).text, (vcAllocUnstocked(p) || {}).text || '', vcAllocNoteText(p)]); });
+      .forEach(function(r){ var p = r.p; rows2.push([p.kind==='case' ? 'ケース' : 'ピース', r.group, p.code, p.name, r.qty, p.qty, p.pack||'', p.casesUp===null ? '' : p.casesUp, p.takaya, p.tannan, vcAllocSiteLabel(p), p.auto ? '' : vcAllocArrival(p).text, (vcAllocSetOrders(p) || {}).text || '', (vcAllocUnstocked(p) || {}).text || '', vcAllocNoteText(p)]); });
     downloadCSV('VC引当_'+({ dash:'全品番', piece:'ピース引当', 'case':'ケース引当' })[tab]+'_'+day+'.csv', rows2);
   },
   // 出荷集計表: 入力中の表(棚番とロケの在庫つき)
@@ -19356,14 +19400,15 @@ document.addEventListener('click', function(ev){
    モニターには出さない(押す人がいないため)。確認画面が出ている間は、閉じてから出す */
 var WHATS_NEW_KEY = 'll-whats-new-seen';
 var WHATS_NEW = [
+  { id:'2026-12-26b', date:'12月26日', items:[
+    ['VC引当に「セットの発注」の列を足しました', '在庫が足りない品番に、セットの発注書を作れば足りるか、部品がそろっているかが出ます。'],
+    ['トータルピッキングの SET の行に、ピッキング済みの発注書が出ます', '印刷の「事務所用(SET・ZZZ)」です。「セット生産の進捗」で状態を「ピッキング済み」にした発注が載ります。']
+  ]},
   { id:'2026-12-26a', date:'12月26日', items:[
     ['「セット生産の進捗」で、在庫がいつマイナスになるかが分かります', '引当がかかっている発注を上に出し、そのあとはマイナスになる日の早い順です。「並び」で変えられます。']
   ]},
   { id:'2026-12-25h', date:'12月25日', items:[
     ['「セット生産の進捗」の状態に「ピッキング済み」を足しました', '部品を集め終わった発注に選んでください。できた数を入れると、自動で「作業中」に変わります。']
-  ]},
-  { id:'2026-12-25g', date:'12月25日', items:[
-    ['「セット生産の進捗」は、部品のある発注だけになりました', '部品(マイナスの行)の無い発注は「部品なし」のタブに分け、上の数字にも入れません。']
   ]}
 ];
 var whatsNewDone = false; // 印を保存できない端末でも、開いている間に何度も出さない
@@ -21866,11 +21911,12 @@ function spMerge(cur, ol, recent){
   return next;
 }
 function spEnsure(force){
-  if(!hasDataAccess() || !state.appDataLoaded) return;
+  if(!hasDataAccess() || !state.appDataLoaded) return Promise.resolve();
   var S = spState();
-  if(S.loading || (!force && S.at && Date.now()-S.at < 60000)) return;
+  if(S.loading) return S.p;
+  if(!force && S.at && Date.now()-S.at < 60000) return Promise.resolve();
   S.loading = true;
-  (async function(){
+  return S.p = (async function(){
     var before = JSON.stringify(S.d);
     try{
       var r = await Promise.all([loadKeyJson(SET_PROG_KEY, function(){ return {}; }), loadKeyJson(STOCK_OUTLOOK_STATUS_KEY, function(){ return null; }), arrivalReceivedLoad(true), loadKeyJson(ARRIVAL_PARTS_KEY, function(){ return null; })]);
@@ -21891,6 +21937,8 @@ function spEnsure(force){
     }catch(e){ S.bad = true; }
     S.loading = false; S.at = Date.now();
     if(state.role==='setProg' && !state.focusBusy && (JSON.stringify(S.d)!==before || S.bad || !S.shown)) render();
+    // VC引当の「セットの発注」の列(備考などを入力しているときは描き直さない)
+    if(state.role==='vcAlloc' && !state.focusBusy && !/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '') && (JSON.stringify(S.d)!==before || S.bad)) render();
   })();
 }
 async function spUpdate(fn){
@@ -21999,6 +22047,15 @@ function spSort(list, M){
   if(v==='due' || (!M && (v==='prio' || v==='need'))) return list; // もとの並びが納期の早い順
   return list.map(function(x, i){ return [x, i]; }).sort(function(p, q){ var a = p[0], b = q[0];
     return (v==='prio' ? (of(a).rank-of(b).rank || need(a, b)) : v==='need' ? need(a, b) : v==='code' ? code(a, b) : spLeft(b.r)-spLeft(a.r)) || p[1]-q[1]; }).map(function(p){ return p[0]; });
+}
+/* 品番ごとの、まだ在庫に入っていないセットの発注(部品のある発注だけ。計上済み・入荷済みの印・対象外は除く)。納期の早い順。
+   VC引当(2026-12-26)と、トータルピッキングの SET の行で使う。戻り値: { 品番: [{ r, s(状態), made, left }] }。まだ読めていなければ null */
+function spOrdersByCode(){
+  var d = spState().d; if(!d || !d.rows) return null;
+  var L = spLists(d), by = {};
+  L.open.concat(L.done).sort(function(a, b){ return String(a.r.due).localeCompare(String(b.r.due)) || String(a.r.no).localeCompare(String(b.r.no)); })
+    .forEach(function(x){ (by[x.r.code] || (by[x.r.code] = [])).push({ r: x.r, s: x.s, made: spMade(x.r), left: spLeft(x.r) }); });
+  return by;
 }
 /* ---------- 部品を出荷集計表へ(2026-12-25) ----------
    発注書のマイナスの行(セットを作るのに使う部品)を、選んだ発注書の分だけ出荷集計表(この端末の入力中の表)に足す。

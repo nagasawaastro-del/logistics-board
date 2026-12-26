@@ -1295,6 +1295,28 @@ input[type=text]:focus,input[type=number]:focus,input[type=date]:focus,input[typ
 .vc-tab-btn{border-radius:999px;}
 @media (prefers-reduced-motion: reduce){ .app-dialog,.app-dialog-back,.toast,.add-btn,.vc-manage-toggle-btn,.ll-btn,.vca-card{transition:none !important;animation:none !important;} }
 @media print{ .app-dialog-back{display:none !important;} }
+/* 品番カルテ(2026-12-26) */
+.ic-code{background:none;border:0;padding:0;margin:0;font:inherit;font-weight:700;color:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:#98A2B3;text-underline-offset:3px;text-align:left;white-space:nowrap;}
+.ic-code:hover{color:#444CE7;text-decoration-color:currentColor;}
+.ic-back{position:fixed;inset:0;z-index:900;background:rgba(16,24,40,.38);display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow-y:auto;}
+.ic-card{background:#fff;color:#101828;border-radius:16px;box-shadow:0 24px 48px -12px rgba(16,24,40,.28);width:100%;max-width:760px;padding:16px 18px 18px;font-size:14px;line-height:1.55;}
+.ic-head{display:flex;gap:10px;align-items:flex-start;}
+.ic-head h2{margin:0;font-size:20px;line-height:1.3;}
+.ic-sec{border-top:1px solid #EAECF0;margin-top:12px;padding-top:10px;}
+.ic-sec h3{margin:0 0 6px;font-size:14px;}
+.ic-sub{color:#667085;font-size:12.5px;}
+.ic-red{color:#B42318;font-weight:700;}
+.ic-card table{width:100%;border-collapse:collapse;font-size:13px;}
+.ic-card th{text-align:left;font-weight:600;color:#667085;font-size:12px;padding:3px 6px;border-bottom:1px solid #EAECF0;white-space:nowrap;}
+.ic-card td{padding:4px 6px;border-bottom:1px solid #F2F4F7;vertical-align:top;}
+.ic-card .n{text-align:right;white-space:nowrap;}
+.ic-act{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
+.ic-flash{outline:3px solid #F79009;outline-offset:2px;border-radius:4px;}
+html[data-app-theme="dark"] .ic-card{background:var(--dk-card);color:#F2F4F7;}
+html[data-app-theme="dark"] .ic-sec,html[data-app-theme="dark"] .ic-card th,html[data-app-theme="dark"] .ic-card td{border-color:#344054;}
+html[data-app-theme="dark"] .ic-sub,html[data-app-theme="dark"] .ic-card th{color:#98A2B3;}
+html[data-app-theme="dark"] .ic-red{color:#FDA29B;}
+@media print{ .ic-back{display:none !important;} .ic-code{text-decoration:none;} }
 
 /* ---------- 左のサイドバー(広い画面だけ。タブレット・スマホは上のタブのまま) ---------- */
 .topbar-nav-item .nav-ic{display:none;}
@@ -9960,6 +9982,7 @@ async function tpickPrintSaved(taskId, bids, src, skipBomCheck){
     var exp0 = setBomExpand(offItems);
     if(exp0.missing.length){
       var names = {}; exp0.sets.forEach(function(S){ names[S.code] = S.name; });
+      await spEnsure(); // 発注伝票からの候補を先に入れておくため
       state.modal = { kind:'setBomEdit', codes: exp0.missing, names: names, then: { taskId: taskId, bids: bids, src: src }, prev: state.modal };
       render();
       return;
@@ -12683,10 +12706,124 @@ function bindClientHub(){
   ['chJanDx','chJanDy','chJanStart'].forEach(function(id){ var el = document.getElementById(id); if(el) el.addEventListener('change', function(){ var v = clientJanCfg(); v[{ chJanDx:'dx', chJanDy:'dy', chJanStart:'start' }[id]] = Number(el.value)||0; try{ localStorage.setItem('janLabelCfg', JSON.stringify(v)); }catch(e){} }); });
   var jm = document.getElementById('chJanMark'); if(jm) jm.addEventListener('change', function(){ var v = clientJanCfg(); v.mark = jm.checked; try{ localStorage.setItem('janLabelCfg', JSON.stringify(v)); }catch(e){} });
 }
+/* ---------- 発注伝票からのセット構成の候補(2026-12-26) ----------
+   ユニリンクの発注伝票は、プラスの行 = 作るセット、マイナスの行 = 使う部品。「作る数」と「使う数」を約分して、1回に使う部品と、できる数を出す
+   (例: 150個作るのに450個 → 部品3で1個。300個作るのに150個 → 部品1で2個)。計算の元は「セット生産の進捗」と同じ(set-progress・arrival-parts)。
+   登録は人が押したときだけ。まぎらわしい物(1伝票に作る品が2つ以上・伝票ごとに数が違う・割合が半端)は「要確認」にして、まとめての登録には入れない。
+   戻り値: [{ code, name, kind: 'new'(未登録)|'check'(要確認)|'diff'(登録と違う), why, vars: [{ y, items:[{code,name,qty}], nos:[{no,qty}] }], sig }]。まだ読めていなければ null */
+function setBomGcd(a, b){ while(b){ var t = a % b; a = b; b = t; } return a; }
+function setBomSig(y, items){ // 1個あたりの部品の割合。登録と比べるのに使う
+  return items.map(function(it){ return it.code+':'+Math.round(it.qty / y * 10000); }).sort().join(',');
+}
+function setBomCandidates(){
+  var S = spState(), d = S.d, sets = (state.setBom && state.setBom.sets) || {}, hide = (state.setBom && state.setBom.ignore) || {};
+  if(!d || !d.rows || !S.parts || !S.parts.orders) return null;
+  var byNo = {}, by = {}, skip = d.skip || {};
+  Object.keys(d.rows).forEach(function(k){ var r = d.rows[k]; (byNo[r.no] || (byNo[r.no] = [])).push(r); });
+  Object.keys(byNo).forEach(function(no){
+    var rs = byNo[no], sum = {}, items = [];
+    spParts(no).forEach(function(p){ if(!sum[p[0]]) items.push(sum[p[0]] = { code: p[0], name: p[1], qty: 0 }); sum[p[0]].qty += Number(p[2])||0; });
+    if(!items.length) return;
+    rs.forEach(function(r){
+      if(skip[r.code] || !(r.qty>0)) return;
+      var c = by[r.code] || (by[r.code] = { code: r.code, name: r.name, vars: [], multi: [], whole: true });
+      if(rs.length>1){ c.multi.push(no); return; }
+      if(!items.every(function(x){ return x.qty>0 && x.qty%1===0; }) || r.qty%1!==0){ c.whole = false; return; }
+      var g = items.reduce(function(a, x){ return setBomGcd(a, x.qty); }, r.qty), y = r.qty/g;
+      var its = items.map(function(x){ return { code: x.code, name: x.name, qty: x.qty/g }; }), sg = setBomSig(y, its);
+      var v = c.vars.filter(function(x){ return x.sig===sg; })[0]; if(!v) c.vars.push(v = { sig: sg, y: y, items: its, nos: [] });
+      v.nos.push({ no: no, qty: r.qty, parts: items });
+    });
+  });
+  return Object.keys(by).sort().map(function(code){
+    var c = by[code], reg = setBomPatterns(sets[code]).map(function(pt){ return setBomSig(setBomYield(pt), pt.items); });
+    c.vars = c.vars.filter(function(v){ return reg.indexOf(v.sig)===-1; });
+    if(reg.length){ if(!c.vars.length) return null; c.kind = 'diff'; }
+    else {
+      var v0 = c.vars[0];
+      c.why = !v0 ? (c.multi.length ? '1つの伝票で2種類以上を作るため、どの部品をいくつ使うか決められません(発注 '+c.multi.join('・')+')' : '数が整数でないため計算できません')
+        : c.vars.length>1 ? '伝票によって部品か数が違います'
+        : v0.y>1 && Math.min.apply(null, v0.items.map(function(x){ return x.qty; }))>1 ? '部品と完成品の数の割合が半端です。伝票の数を確かめてください' : '';
+      c.kind = c.why ? 'check' : 'new';
+    }
+    c.sig = c.vars.map(function(v){ return v.sig; }).sort().join('|') || 'multi:'+c.multi.join(',');
+    return hide[code]===c.sig ? null : c;
+  }).filter(Boolean);
+}
+function setBomDraftOf(pats){
+  return pats.map(function(pt){ return { name: pt.name||'', yield: String(setBomYield(pt)), also: setBomAlso(pt).map(function(a){ return { code: a.code, qty: String(a.qty) }; }), items: pt.items.map(function(c){ return { code: c.code, qty: String(c.qty), made: !!c.made }; }) }; });
+}
+function setBomCandPattern(v){ var o = { name:'', items: v.items.map(function(x){ return { code: x.code, qty: x.qty }; }) }; if(v.y>1) o.yield = v.y; return o; }
+function setBomPatText(pt){ return pt.items.map(function(c){ return esc(c.code)+'×'+esc(c.qty); }).join('、')+(setBomYield(pt)>1 ? ' <span class="st-label is-orange">→ '+setBomYield(pt)+'個できる</span>' : ''); }
+function setBomCandHtml(){
+  var S = spState(), C = setBomCandidates(), ro = isReadOnlyAccount();
+  var wrap = function(h){ return '<div class="panel" style="margin:0 0 12px;padding:12px;border-left:4px solid #7A5AF8;"><b>📋 発注伝票からの登録候補</b>'+h+'</div>'; };
+  if(!C) return wrap('<div class="sk-minor">'+(S.bad ? '発注伝票を読めませんでした。画面を開き直してください' : S.d ? '発注伝票の部品がまだありません。次にキントーンから取り込むと出ます' : '読み込み中…')+'</div>');
+  var off = state.setBomCandOff || {}, of = function(k){ return C.filter(function(c){ return c.kind===k; }); }, N = of('new'), K = of('check'), D = of('diff'), sel = N.filter(function(c){ return !off[c.code]; }).length;
+  var nHide = Object.keys((state.setBom && state.setBom.ignore) || {}).length;
+  var back = nHide && !ro ? ' <button type="button" class="vc-manage-toggle-btn" id="sbCandBack">出さない候補 '+nHide+'件を戻す</button>' : '';
+  if(!C.length) return wrap('<div class="sk-minor">新しい候補はありません。'+back+'</div>');
+  var how = function(v){ return v.nos.slice(0, 3).map(function(n){ return '発注 '+esc(n.no)+': '+formatNum(n.qty)+'個作るのに '+n.parts.map(function(x){ return esc(x.code)+' を'+formatNum(x.qty); }).join('、'); }).join('<br>')+(v.nos.length>3 ? '<br>ほか '+(v.nos.length-3)+'伝票' : ''); };
+  var vars = function(c){ return c.vars.map(function(v){ return '<div><b>'+setBomPatText(setBomCandPattern(v))+'</b><div class="sk-minor">'+v.items.map(function(x){ return esc(x.name)+(logiStockOf(x.code) ? '' : ' <span style="color:#B42318;">(ロジザードの在庫にない品番)</span>'); }).join('、')+'</div></div>'; }).join(''); };
+  var row = function(c){
+    var ck = c.kind==='new' && !ro;
+    return '<tr><td>'+(ck ? '<input type="checkbox" data-sbc-on="'+esc(c.code)+'" aria-label="'+esc(c.code)+'を登録する"'+(off[c.code] ? '' : ' checked')+' style="width:20px;height:20px;">' : '')+'</td>'+
+      '<td><b>'+esc(c.code)+'</b><div class="sk-minor">'+esc(c.name)+'</div></td>'+
+      '<td style="font-size:13px;">'+(c.kind==='diff' ? '<div class="sk-minor">今の登録: '+setBomPatterns(state.setBom.sets[c.code]).map(setBomPatText).join(' / ')+'</div><div class="sk-minor">発注伝票:</div>' : '')+vars(c)+(c.why ? '<div style="color:#B54708;font-size:12px;font-weight:700;">'+esc(c.why)+'</div>' : '')+'</td>'+
+      '<td class="sk-minor">'+c.vars.map(how).join('<br>')+'</td>'+
+      '<td style="white-space:nowrap;">'+(ro ? '' : '<button type="button" class="vc-manage-toggle-btn" data-sbc-edit="'+esc(c.code)+'">'+(c.kind==='diff' ? '確かめて直す' : '直して登録')+'</button> <button type="button" class="ll-btn" data-sbc-hide="'+esc(c.code)+'" title="'+(c.kind==='diff' ? '今の登録のままでよいので、この違いを出さない' : 'この候補を出さない')+'">'+(c.kind==='diff' ? '今のままでよい' : '出さない')+'</button>')+'</td></tr>';
+  };
+  var sec = function(title, hint, L, extra){ return L.length ? '<div style="margin-top:12px;font-weight:700;">'+title+' '+L.length+'件</div><div class="sk-minor" style="margin-bottom:4px;">'+hint+'</div>'+(extra||'')+
+    '<div style="overflow-x:auto;"><table class="report-table"><thead><tr><th></th><th>SET の品番 / 商品名</th><th>部品 × 使う数</th><th>計算の元</th><th></th></tr></thead><tbody>'+L.map(row).join('')+'</tbody></table></div>' : ''; };
+  return wrap('<div class="sk-minor">セットの発注伝票の「作る数」と「使う部品の数」から計算しました。確かめて登録してください(押すまで登録されません)。'+back+'</div>'+
+    sec('まだ登録の無い SET', '☑の品番をまとめて登録できます。', N, ro ? '' : '<div style="margin:6px 0;"><button type="button" class="add-btn" id="sbCandSave"'+(sel ? '' : ' disabled')+'>☑の '+sel+'件を登録する</button> <button type="button" class="ll-btn" id="sbCandAll">'+(sel ? '☑を全部外す' : '全部に☑')+'</button></div>')+
+    sec('要確認', '自動では決められない物です。「直して登録」で開いて確かめてください。', K)+
+    sec('今の登録と違う', '登録と発注伝票で、部品か数が違います。どちらが正しいか確かめてください。', D));
+}
+function bindSetBomCand(){
+  var C = setBomCandidates() || [], find = function(code){ return C.filter(function(c){ return c.code===code; })[0]; }, off = state.setBomCandOff || (state.setBomCandOff = {});
+  var save = async function(fn, log){
+    var r = await tpickKvUpdate(SET_BOM_KEY, function(cur){ cur.sets = cur.sets || {}; return fn(cur); });
+    if(!r.ok){ showToast('⚠️ 保存できませんでした。もう一度押してください'); return false; }
+    state.setBom = r.value; await appendAuditLog(log()); return true;
+  };
+  document.querySelectorAll('[data-sbc-on]').forEach(function(el){ el.addEventListener('change', function(){ var c = el.getAttribute('data-sbc-on'); if(el.checked) delete off[c]; else off[c] = true; render(); }); });
+  var all = document.getElementById('sbCandAll');
+  if(all) all.addEventListener('click', function(){ var N = C.filter(function(c){ return c.kind==='new'; }), any = N.some(function(c){ return !off[c.code]; }); N.forEach(function(c){ if(any) off[c.code] = true; else delete off[c.code]; }); render(); });
+  var sv = document.getElementById('sbCandSave');
+  if(sv) sv.addEventListener('click', async function(){
+    var L = C.filter(function(c){ return c.kind==='new' && !off[c.code]; }); if(!L.length || state.sbCandBusy) return;
+    state.sbCandBusy = true;
+    try{
+      if(!await appConfirm('☑の '+L.length+'件のセット構成を登録します。\n'+L.slice(0, 10).map(function(c){ var v = c.vars[0]; return c.code+' = '+v.items.map(function(x){ return x.code+'×'+x.qty; }).join('、')+(v.y>1 ? ' → '+v.y+'個できる' : ''); }).join('\n')+(L.length>10 ? '\nほか '+(L.length-10)+'件' : '')+'\n\nよろしいですか?')) return;
+      var who = (state.managerSession && state.managerSession.user && state.managerSession.user.email) || '', done = [];
+      if(await save(function(cur){
+        done = [];
+        L.forEach(function(c){ if(cur.sets[c.code]) return; // ほかの端末で先に登録された物は変えない
+          var pt = setBomCandPattern(c.vars[0]); cur.sets[c.code] = { patterns: [pt], items: pt.items, at: new Date().toISOString(), by: who }; done.push(c.code); });
+      return cur; }, function(){ return { action:'セット構成の登録(発注伝票から)', target: done.join('、'), before:null, after:'保存' }; }))
+        showToast(done.length+'件を登録しました'+(done.length<L.length ? '('+(L.length-done.length)+'件は、ほかの端末で登録済みでした)' : ''));
+    }finally{ state.sbCandBusy = false; render(); }
+  });
+  document.querySelectorAll('[data-sbc-edit]').forEach(function(el){ el.addEventListener('click', function(){
+    var c = find(el.getAttribute('data-sbc-edit')); if(!c) return;
+    var dr = setBomDraftOf(setBomPatterns((state.setBom.sets||{})[c.code]).concat(c.vars.map(setBomCandPattern))), m = { kind:'setBomEdit', codes: [c.code], names: {}, draft: {} };
+    m.names[c.code] = c.name; if(dr.length) m.draft[c.code] = dr;
+    state.modal = m; render();
+  }); });
+  document.querySelectorAll('[data-sbc-hide]').forEach(function(el){ el.addEventListener('click', async function(){
+    var c = find(el.getAttribute('data-sbc-hide')); if(!c) return;
+    if(await save(function(cur){ (cur.ignore = cur.ignore || {})[c.code] = c.sig; return cur; }, function(){ return { action:'セット構成の候補を出さない', target: c.code, before:null, after:'出さない' }; })) showToast('この候補は出しません(伝票の内容が変わったら、また出ます)');
+    render();
+  }); });
+  var bk = document.getElementById('sbCandBack');
+  if(bk) bk.addEventListener('click', async function(){ await save(function(cur){ delete cur.ignore; return cur; }, function(){ return { action:'セット構成の候補を戻す', target:'出さない候補', before:null, after:'戻す' }; }); render(); });
+}
 /* 管理 →「セット構成」: 登録済みの SET の一覧(探す・直す・消す)と、新しい SET 品番の登録(2026-10-22) */
 function renderSetBomAdmin(){
   logiStockCheckFresh();
   if(!state.setBom || !state.logiStock){ Promise.all([setBomLoad(true), logiStockLoad()]).then(function(){ render(); }); return '<div class="panel"><div class="empty-note">読み込み中…</div></div>'; }
+  spEnsure(); // 発注伝票からの候補
   var sets = state.setBom.sets || {}, q = String(state.setBomQuery||'').trim().toLowerCase();
   var codes = Object.keys(sets).sort();
   var nameOf = function(code){ var st = logiStockOf(code); return st ? st.name : ''; };
@@ -12697,7 +12834,7 @@ function renderSetBomAdmin(){
   });
   var rows = list.map(function(code){
     var pats = setBomPatterns(sets[code]), e = sets[code];
-    var summary = pats.map(function(pt, i){ var y = setBomYield(pt); return (pats.length>1 ? '<b>'+esc(pt.name || ('パターン'+(i+1)))+'</b>: ' : '')+pt.items.map(function(c){ return esc(c.code)+'×'+formatNum(c.qty); }).join('、')+(y>1 ? ' <span class="st-label is-orange">→ '+y+'個できる</span>' : ''); }).join('<br>');
+    var summary = pats.map(function(pt, i){ var y = setBomYield(pt); return (pats.length>1 ? '<b>'+esc(pt.name || ('パターン'+(i+1)))+'</b>: ' : '')+pt.items.map(function(c){ return esc(c.code)+'×'+esc(c.qty); }).join('、')+(y>1 ? ' <span class="st-label is-orange">→ '+y+'個できる</span>' : ''); }).join('<br>');
     var pv = setBomPrio(e);
     return '<tr><td><b>'+esc(code)+'</b>'+(pv ? ' <span class="st-label is-blue">優先 '+pv+'</span>' : '')+'<div class="sk-minor">'+esc(nameOf(code))+'</div></td><td style="font-size:13px;">'+summary+'</td><td class="sk-minor">'+(e && e.at ? esc(fmtDateTime(e.at)) : '')+'</td>'+
       '<td style="white-space:nowrap;"><button type="button" class="vc-manage-toggle-btn" data-sbadm-edit="'+esc(code)+'">直す</button> <button type="button" class="log-stop-btn" data-sbadm-del="'+esc(code)+'">消す</button></td></tr>';
@@ -12710,11 +12847,13 @@ function renderSetBomAdmin(){
       '<button type="button" class="vc-manage-toggle-btn" id="sbAdmBulk">まとめて貼り付ける</button>'+
       '<input type="search" id="sbAdmQuery" value="'+esc(state.setBomQuery||'')+'" placeholder="探す(SET・部品の品番、商品名)" style="font-size:14px;padding:6px 8px;margin-left:auto;min-width:220px;">'+
     '</div>'+
+    setBomCandHtml()+
     '<div class="sk-minor" style="margin-bottom:6px;">登録 '+codes.length+' 件'+(q ? ' ・ 見つかった '+list.length+' 件' : '')+'</div>'+
     '<div style="overflow-x:auto;"><table class="report-table"><thead><tr><th>SET の品番 / 商品名</th><th>部品 × 1セットに使う数</th><th>更新</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
   '</div>';
 }
 function bindSetBomAdmin(){
+  bindSetBomCand();
   var open = function(codes){ var names = {}; codes.forEach(function(c){ var st = logiStockOf(c); names[c] = st ? st.name : ''; }); state.modal = { kind:'setBomEdit', codes: codes, names: names }; render(); };
   var add = document.getElementById('sbAdmAdd'), nw = document.getElementById('sbAdmNew');
   var doAdd = function(){ var c = (nw.value||'').trim(); if(!c){ showToast('SET の品番を入れてください'); return; } open([c]); };
@@ -12775,7 +12914,10 @@ function renderSetBomModal(m){
     if(m.prio[code]===undefined) m.prio[code] = setBomPrio(sets[code]) ? String(setBomPrio(sets[code])) : '';
     if(m.draft[code]) return;
     var pats = setBomPatterns(sets[code]);
-    m.draft[code] = pats.length ? pats.map(function(pt){ return { name: pt.name||'', yield: String(setBomYield(pt)), also: setBomAlso(pt).map(function(a){ return { code: a.code, qty: String(a.qty) }; }), items: pt.items.map(function(c){ return { code: c.code, qty: String(c.qty), made: !!c.made }; }) }; })
+    // 未登録なら、発注伝票から計算した候補を先に入れておく(まぎらわしい物は入れない。保存するまで登録されない)
+    var cand = pats.length ? null : (setBomCandidates() || []).filter(function(c){ return c.code===code && c.kind==='new'; })[0];
+    if(cand) (m.fromOrder = m.fromOrder || {})[code] = cand.vars[0].nos.map(function(n){ return n.no; }).join('・');
+    m.draft[code] = pats.length || cand ? setBomDraftOf(cand ? [setBomCandPattern(cand.vars[0])] : pats)
       : [{ name:'', yield:'1', items:[{ code:'', qty:'' }, { code:'', qty:'' }, { code:'', qty:'' }] }];
   });
   var rows = codes.map(function(code){
@@ -12809,6 +12951,7 @@ function renderSetBomModal(m){
     }).join('');
     return '<div class="panel" style="margin:0 0 10px;padding:10px 12px;"><div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;"><b>'+esc(code)+'</b><span class="sk-minor">'+esc((st && st.name) || (m.names && m.names[code]) || '')+'</span>'+
       (pats.length ? '<span class="st-label is-green">登録済み'+(pats.length>1 ? ' ・ '+pats.length+'パターン' : '')+'</span>' : '<span class="st-label is-orange">未登録</span>')+'</div>'+
+      (m.fromOrder && m.fromOrder[code] ? '<div class="sk-minor" style="color:#B54708;font-weight:700;margin-top:4px;">発注伝票('+esc(m.fromOrder[code])+')から計算した部品を入れてあります。確かめてから保存してください</div>' : '')+
       '<div class="sb-yield" style="margin-top:6px;">優先 <input type="number" inputmode="numeric" min="1" step="1" data-sb-prio="'+esc(code)+'" value="'+esc(m.prio[code]||'')+'" placeholder="なし"> <span class="sk-minor">(同じ部品を使う SET が同じ日にあるとき、1 から順に部品の在庫を回します。空なら指示の順で、優先のある SET の後)</span></div>'+
       patHtml+
       '<button type="button" class="vc-manage-toggle-btn" data-sb-addpat="'+esc(code)+'" style="margin-top:8px;">＋ 別のパターンを足す</button></div>';
@@ -14667,7 +14810,7 @@ function vcAllocSetRowHtml(p, qty){
   if(!S) return '<tr class="vca-setbom"><td></td><td colspan="13"><span style="color:#B42318;">セット構成の登録がありません</span> <span class="sk-minor">(管理 → セット構成 で「'+esc(p.code)+'」の部品を登録すると、ここに部品と在庫が出ます)</span></td></tr>';
   return '<tr class="vca-setbom"><td></td><td colspan="13"><div style="font-size:12px;font-weight:700;margin-bottom:2px;">🧩 セットの部品('+(S.extra ? setBomQtyText(qty, S.extra)+'セット分・'+formatNum(S.extra)+'は入庫' : formatNum(qty)+'セット分')+(S.name ? '・'+esc(S.name) : '')+(S.more ? '・ほかのパターン '+S.more+'つ' : '')+')</div>'+
     '<table style="width:100%;font-size:12px;border-collapse:collapse;">'+S.items.map(function(it){
-      return '<tr><td style="padding:2px 6px;white-space:nowrap;"><b>'+esc(it.code)+'</b></td><td style="padding:2px 6px;">'+esc(it.name)+'</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;">'+setBomPerText(it.per, S.y)+' → <b>'+formatNum(it.need)+'</b></td>'+
+      return '<tr><td style="padding:2px 6px;white-space:nowrap;">'+icBtn(it.code)+'</td><td style="padding:2px 6px;">'+esc(it.name)+'</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;">'+setBomPerText(it.per, S.y)+' → <b>'+formatNum(it.need)+'</b></td>'+
         '<td style="padding:2px 6px;white-space:nowrap;'+(it.stock.short ? 'color:#B42318;font-weight:700;' : '')+'">'+esc(it.stock.text)+'</td><td style="padding:2px 6px;" class="sk-minor">'+esc(it.stock.locs || '')+'</td></tr>';
     }).join('')+'</table></td></tr>';
 }
@@ -14726,7 +14869,7 @@ function renderVcAllocTable(calc, kind){
     return '<tr class="'+(!p.site ? 'vca-row-none' : '')+'">'+
       '<td class="sk-no">'+(i+1)+'</td>'+
       '<td class="num"><span class="vca-grp">'+esc(r.group)+'</span></td>'+
-      '<td class="sk-code">'+esc(p.code)+'</td>'+
+      '<td class="sk-code">'+icBtn(p.code)+'</td>'+
       '<td class="vca-name">'+esc(p.name)+'</td>'+
       '<td class="num"><b>'+formatNum(r.qty)+'</b>'+(r.qty!==p.qty ? '<div class="sk-minor">品番計 '+formatNum(p.qty)+'</div>' : '')+'</td>'+
       '<td class="num">'+(p.pack ? formatNum(p.pack)+(p.packSrc==='商品台帳' ? '<div class="sk-minor">台帳</div>' : '') : '<span class="sk-minor">不明</span>')+'</td>'+
@@ -17388,7 +17531,7 @@ function renderStorageSim(st){
   '</div>';
   var table = '<div style="overflow-x:auto;max-height:620px;" data-keep-scroll="storageSim"><table class="report-table shukei-table"><thead><tr><th>品番</th><th>商品名</th><th class="num">今の在庫</th><th class="num">見積もり</th><th class="num">残すケース</th><th class="num">減らすケース</th><th class="num">才/ケース</th><th class="num">今の保管料</th><th class="num">圧縮後</th><th class="num">下がる額</th></tr></thead><tbody>'+
     (r.rows.slice(0, LIMIT).map(function(x){
-      return '<tr><td><b>'+esc(x.code)+'</b></td><td class="sk-minor">'+esc(x.name)+'</td>'+
+      return '<tr><td>'+icBtn(x.code)+'</td><td class="sk-minor">'+esc(x.name)+'</td>'+
         '<td class="num">'+formatNum(x.cases)+'ケース<div class="sk-minor">'+formatNum(x.qty)+'</div></td>'+
         '<td class="num">'+(x.est ? formatNum(x.est) : '')+'</td>'+
         '<td class="num"><input type="number" min="0" max="'+x.cases+'" step="1" data-ss-keep="'+esc(x.code)+'" value="'+x.keepCases+'" style="width:70px;text-align:right;'+(x.manual?'background:#FFFAEB;':'')+'"></td>'+
@@ -17911,7 +18054,7 @@ function renderCoopSwapTables(r, forPrint){
   function shortCell(x){ return x.short ? '<b style="font-size:15px;">'+formatNum(x.short)+'</b>'+(x.pack ? '<div class="sk-minor">'+esc(coopCasesText(x.short, x.pack))+'</div>' : '') : '<span class="sk-minor">足りている</span>'; }
   var putT = '<table class="report-table shukei-table coop-t"><thead><tr><th class="chk">済</th><th>生協ロケ</th><th>品番</th><th>商品名</th><th class="num">数量</th><th>次の企画</th></tr></thead><tbody>'+
     (r.putAway.map(function(x){
-      return '<tr><td class="chk">□</td><td><b>'+esc(coopLocName(x.loc))+'</b></td><td><b>'+esc(x.code)+'</b></td><td class="sk-minor">'+esc(x.name)+'</td>'+
+      return '<tr><td class="chk">□</td><td><b>'+esc(coopLocName(x.loc))+'</b></td><td>'+icBtn(x.code)+'</td><td class="sk-minor">'+esc(x.name)+'</td>'+
         '<td class="num"><b>'+formatNum(x.qty)+'</b>'+(x.pack ? '<div class="sk-minor">'+esc(coopCasesText(x.qty, x.pack))+'</div>' : '')+'</td>'+
         '<td>'+(x.next ? esc(coopDate(x.next.date)+' '+coopPartyShort(x.next.party))+' '+formatNum(x.next.qty) : '<span class="sk-minor">なし</span>')+'</td></tr>';
     }).join('') || '<tr><td colspan="6" class="empty-note">片付ける品番はありません</td></tr>')+'</tbody></table>';
@@ -17919,7 +18062,7 @@ function renderCoopSwapTables(r, forPrint){
     return '<table class="report-table shukei-table coop-t"><thead><tr><th class="chk">済</th><th>生協ロケ(今)</th><th>品番</th><th>商品名</th><th>企画</th><th class="num">企画の数</th>'+
       (week==='next' ? '<th class="num">'+(r.weeks.off>1 ? '今週〜'+coopDate(coopDateAdd(r.weeks.tgtFrom, -1))+'の分を<br>引いた残り' : '今週の分を<br>引いた残り')+'</th>' : '')+'<th class="num">補充数</th><th>どこから(ロケ 数)</th></tr></thead><tbody>'+
       (rows.map(function(x){
-        return '<tr'+(x.short ? '' : ' style="color:var(--slate-500);"')+'><td class="chk">□</td><td>'+(Object.keys(x.sLocs).length ? locsText(x.sLocs) : '<span class="sk-minor">なし</span>')+'</td><td><b>'+esc(x.code)+'</b></td><td class="sk-minor">'+esc(x.name)+'</td>'+
+        return '<tr'+(x.short ? '' : ' style="color:var(--slate-500);"')+'><td class="chk">□</td><td>'+(Object.keys(x.sLocs).length ? locsText(x.sLocs) : '<span class="sk-minor">なし</span>')+'</td><td>'+icBtn(x.code)+'</td><td class="sk-minor">'+esc(x.name)+'</td>'+
           '<td>'+plansText(x.plans, week)+'</td><td class="num">'+formatNum(x.need)+'</td>'+(week==='next' ? '<td class="num">'+formatNum(x.have)+'</td>' : '')+
           '<td class="num">'+shortCell(x)+'</td><td>'+pickText(x)+'</td></tr>';
       }).join('') || '<tr><td colspan="'+(week==='next' ? 9 : 8)+'" class="empty-note">'+(r.hidOk ? '補充が要る品番はありません' : '企画はありません')+'</td></tr>')+'</tbody></table>';
@@ -18053,7 +18196,7 @@ function renderStockOutlook(st){
   var tblA = '<div class="stf-section-title" style="display:flex;align-items:center;gap:8px;">将来在庫(見積もりを全部差し引いた在庫)<button type="button" class="vc-manage-toggle-btn" data-outlook-csv="future" style="margin-left:auto;">CSV出力</button></div>'+
     '<div style="overflow-x:auto;max-height:520px;" data-keep-scroll="outlookA"><table class="report-table shukei-table"><thead><tr><th>品番</th><th>商品名</th><th class="num">今の在庫</th><th class="num">見積もり</th><th class="num">入荷予定</th><th class="num">将来在庫</th><th>足りなくなる日</th><th></th></tr></thead><tbody>'+
     (o.rows.slice(0, LIMIT).map(function(g){
-      return '<tr'+(g.future<0 ? ' style="background:#FEF3F2;"' : '')+'><td><b>'+esc(g.code)+'</b></td><td class="sk-minor">'+esc(g.name)+'</td>'+
+      return '<tr'+(g.future<0 ? ' style="background:#FEF3F2;"' : '')+'><td>'+icBtn(g.code)+'</td><td class="sk-minor">'+esc(g.name)+'</td>'+
         '<td class="num">'+formatNum(g.stock)+'<div class="sk-minor">'+outlookCasesText(g.stock, g.pack)+'</div></td>'+
         '<td class="num">−'+formatNum(g.est)+'<div class="sk-minor">'+g.estCount+'件</div></td><td class="num">'+(g.arr ? '+'+formatNum(g.arr) : '')+'</td>'+
         '<td class="num"><b'+(g.future<0 ? ' style="color:#B42318;"' : '')+'>'+formatNum(g.future)+'</b><div class="sk-minor">'+outlookCasesText(g.future, g.pack)+'</div></td>'+
@@ -18071,13 +18214,13 @@ function renderStockOutlook(st){
     '<div style="overflow-x:auto;max-height:520px;" data-keep-scroll="outlookB"><table class="report-table shukei-table"><thead><tr><th>日付</th><th>内容</th><th>番号</th><th>得意先・仕入先</th><th>品番</th><th class="num">数量</th><th class="num">その品番の残り</th></tr></thead><tbody>'+
     (ev.slice(0, LIMIT).map(function(x){
       return '<tr'+(x.after<0 ? ' style="background:#FEF3F2;"' : '')+'><td>'+esc(x.date)+'</td><td>'+(x.sign<0 ? (x.forecast ? '見積もり<div class="sk-minor" style="color:#B54708;">需要予測'+(x.fcSpread ? '(全'+formatNum(x.fcTotal)+'を週ごとに)' : '')+'</div>' : '見積もり') : '<span style="color:#067647;font-weight:700;">入荷予定</span>'+(x.late ? '<div class="sk-minor" style="color:#B54708;">遅れ(納入期日 '+esc(x.late)+')</div>' : ''))+'</td><td class="sk-minor">'+esc(x.no)+'</td><td class="sk-minor">'+esc(x.party)+'</td>'+
-        '<td><b>'+esc(x.code)+'</b><div class="sk-minor">'+esc(x.name)+'</div></td><td class="num">'+(x.sign<0 ? '−' : '+')+formatNum(x.qty)+'</td><td class="num"><b'+(x.after<0 ? ' style="color:#B42318;"' : '')+'>'+formatNum(x.after)+'</b></td></tr>';
+        '<td>'+icBtn(x.code)+'<div class="sk-minor">'+esc(x.name)+'</div></td><td class="num">'+(x.sign<0 ? '−' : '+')+formatNum(x.qty)+'</td><td class="num"><b'+(x.after<0 ? ' style="color:#B42318;"' : '')+'>'+formatNum(x.after)+'</b></td></tr>';
     }).join('') || '<tr><td colspan="7" class="empty-note">'+(code ? 'この品番の見積もり・入荷予定はありません' : '見積もり・入荷予定がありません')+'</td></tr>')+
     '</tbody></table></div>'+(ev.length>LIMIT ? '<div class="pool-hint">ほか '+formatNum(ev.length-LIMIT)+'行(品番で絞るか、CSV出力で全部)</div>' : '');
   var tblC = '<div class="stf-section-title" style="display:flex;align-items:center;gap:8px;margin-top:16px;">見積もりの入っていない在庫(才数の多い順)<button type="button" class="vc-manage-toggle-btn" data-outlook-csv="noest" style="margin-left:auto;">CSV出力</button></div>'+
     '<div style="overflow-x:auto;max-height:520px;" data-keep-scroll="outlookC"><table class="report-table shukei-table"><thead><tr><th>品番</th><th>商品名</th><th class="num">在庫</th><th class="num">才数</th><th class="num">1日の出荷</th></tr></thead><tbody>'+
     (o.noEst.slice(0, LIMIT).map(function(x){
-      return '<tr><td><b>'+esc(x.code)+'</b></td><td class="sk-minor">'+esc(x.name)+'</td><td class="num">'+formatNum(x.qty)+'<div class="sk-minor">'+outlookCasesText(x.qty, x.pack)+'</div></td>'+
+      return '<tr><td>'+icBtn(x.code)+'</td><td class="sk-minor">'+esc(x.name)+'</td><td class="num">'+formatNum(x.qty)+'<div class="sk-minor">'+outlookCasesText(x.qty, x.pack)+'</div></td>'+
         '<td class="num">'+(x.cube===null ? '<span class="sk-minor">才数不明</span>' : stockFmtCube(x.cube))+'</td><td class="num">'+(x.perDay>0 ? (function(v, u){ return v<0.1 ? '0.1'+u+'未満' : (Math.round(v*10)/10)+u; })(x.pack ? x.perDay/x.pack : x.perDay, x.pack ? 'ケース' : 'ピース') : '<span class="sk-minor">出荷なし</span>')+'</td></tr>';
     }).join('') || '<tr><td colspan="5" class="empty-note">見積もりの入っていない在庫はありません</td></tr>')+
     '</tbody></table></div>'+(o.noEst.length>LIMIT ? '<div class="pool-hint">ほか '+formatNum(o.noEst.length-LIMIT)+'品番(CSV出力で全部)</div>' : '');
@@ -18173,7 +18316,7 @@ function renderStockMove(st){
   var target = Number(state.stockMoveTarget)||0;
   var over = R.tanFree>0 && R.cube>R.tanFree;
   var rows = R.rows.map(function(r){
-    return '<tr'+(r.pick || r.checked ? '' : ' style="opacity:.45;"')+'><td><input type="checkbox" data-move-pick="'+esc(r.code)+'" aria-label="'+esc(r.code)+'を選ぶ"'+(r.checked ? ' checked' : '')+'></td><td><b>'+esc(r.code)+'</b><div class="sk-minor">'+esc(r.name)+'</div></td><td class="num">'+formatNum(r.free)+'</td><td class="num">'+(r.noEst ? '<span class="sk-minor">なし</span>' : formatNum(r.est))+'</td><td class="num">'+(r.arr ? formatNum(r.arr) : '')+'</td><td class="num">'+formatNum(r.surplus)+'</td>'+
+    return '<tr'+(r.pick || r.checked ? '' : ' style="opacity:.45;"')+'><td><input type="checkbox" data-move-pick="'+esc(r.code)+'" aria-label="'+esc(r.code)+'を選ぶ"'+(r.checked ? ' checked' : '')+'></td><td>'+icBtn(r.code)+'<div class="sk-minor">'+esc(r.name)+'</div></td><td class="num">'+formatNum(r.free)+'</td><td class="num">'+(r.noEst ? '<span class="sk-minor">なし</span>' : formatNum(r.est))+'</td><td class="num">'+(r.arr ? formatNum(r.arr) : '')+'</td><td class="num">'+formatNum(r.surplus)+'</td>'+
       '<td class="num"><b>'+formatNum(r.cases)+'</b> ケース<div class="sk-minor">'+formatNum(r.qty)+'個・入数'+formatNum(r.pack)+'</div></td><td class="num">'+stockFmtCube(r.cube)+(r.saiKnown ? '' : '<div class="sk-minor">才数不明</div>')+'</td><td style="white-space:nowrap;font-size:12px;">'+esc(stockMoveLocText(r))+'</td><td class="num">'+(r.tannan ? formatNum(r.tannan) : '')+'</td></tr>';
   }).join('') || '<tr><td colspan="10" class="empty-note">移せる品番はありません</td></tr>';
   return '<div class="panel-title" style="font-size:16px;">丹南へ移すリスト</div>'+
@@ -18290,7 +18433,7 @@ function renderStockReturn(st){
   var sent = ((state.transferIn && state.transferIn.items) || []).filter(function(x){ return !marks['tr:'+x.date] && x.date>=wrDateAdd(todayStr(), -14); });
   var sentDays = {}; sent.forEach(function(x){ sentDays[x.date] = (sentDays[x.date]||0) + 1; });
   var rows = R.rows.map(function(r){
-    return '<tr'+(r.pick || r.checked ? '' : ' style="opacity:.45;"')+'><td><input type="checkbox" data-ret-pick="'+esc(r.code)+'" aria-label="'+esc(r.code)+'を選ぶ"'+(r.checked ? ' checked' : '')+'></td><td><b>'+esc(r.code)+'</b><div class="sk-minor">'+esc(r.name)+'</div></td><td class="num">'+formatNum(r.tk)+'</td><td class="num">'+formatNum(r.est)+'</td><td class="num">'+(r.arr ? formatNum(r.arr) : '')+'</td><td class="num">'+formatNum(r.short)+'</td><td class="num">'+formatNum(r.tn)+'</td>'+
+    return '<tr'+(r.pick || r.checked ? '' : ' style="opacity:.45;"')+'><td><input type="checkbox" data-ret-pick="'+esc(r.code)+'" aria-label="'+esc(r.code)+'を選ぶ"'+(r.checked ? ' checked' : '')+'></td><td>'+icBtn(r.code)+'<div class="sk-minor">'+esc(r.name)+'</div></td><td class="num">'+formatNum(r.tk)+'</td><td class="num">'+formatNum(r.est)+'</td><td class="num">'+(r.arr ? formatNum(r.arr) : '')+'</td><td class="num">'+formatNum(r.short)+'</td><td class="num">'+formatNum(r.tn)+'</td>'+
       '<td class="num"><b>'+stockReturnFmtCases(r)+'</b><div class="sk-minor">'+formatNum(r.qty)+'個・入数'+formatNum(r.pack)+(r.all ? '・丹南の全部' : '')+'</div></td><td class="num">'+stockFmtCube(r.cube)+(r.saiKnown ? '' : '<div class="sk-minor">才数不明</div>')+'</td><td style="white-space:nowrap;font-size:12px;">'+esc(stockMoveLocText(r))+'</td></tr>';
   }).join('') || '<tr><td colspan="10" class="empty-note">戻す品番はありません</td></tr>';
   return '<div class="panel-title" style="font-size:16px;">丹南から戻すリスト</div>'+
@@ -18389,7 +18532,7 @@ function renderStockBack(st){
     return '<label style="font-size:13px;margin-right:8px;"><input type="checkbox" data-ext-wh="'+esc(w)+'"'+(R.sel.indexOf(w)!==-1 ? ' checked' : '')+'> '+esc(w)+' <span class="sk-minor">('+formatNum(whInfo[w].items)+'品番)</span></label>';
   }).join('')+'</div>';
   var rows = R.rows.map(function(r){
-    return '<tr><td><b>'+esc(r.code)+'</b><div class="sk-minor">'+esc(r.name)+'</div></td><td class="num">'+formatNum(r.est)+'</td><td class="num">'+formatNum(r.free)+'</td><td class="num">'+(r.arr ? formatNum(r.arr) : '')+'</td>'+
+    return '<tr><td>'+icBtn(r.code)+'<div class="sk-minor">'+esc(r.name)+'</div></td><td class="num">'+formatNum(r.est)+'</td><td class="num">'+formatNum(r.free)+'</td><td class="num">'+(r.arr ? formatNum(r.arr) : '')+'</td>'+
       '<td class="num" style="color:#B42318;font-weight:700;">'+formatNum(r.short)+'</td><td class="num">'+formatNum(r.ext)+'<div class="sk-minor">'+Object.keys(r.byWh).map(function(w){ return esc(w)+': '+formatNum(r.byWh[w]); }).join(' ')+'</div></td>'+
       '<td class="num"><b>'+formatNum(r.back)+'</b>'+(r.backCases!==null ? '<div class="sk-minor">'+formatNum(r.backCases)+'ケース(入数'+formatNum(r.pack)+')</div>' : '')+(r.allOut ? '<div class="sk-minor" style="color:#B54708;">外部の全部</div>' : '')+'</td></tr>';
   }).join('') || '<tr><td colspan="7" class="empty-note">戻したほうがよい品番はありません</td></tr>';
@@ -19400,15 +19543,14 @@ document.addEventListener('click', function(ev){
    モニターには出さない(押す人がいないため)。確認画面が出ている間は、閉じてから出す */
 var WHATS_NEW_KEY = 'll-whats-new-seen';
 var WHATS_NEW = [
+  { id:'2026-12-26e', date:'12月26日', items:[
+    ['品番を押すと「品番カルテ」が開きます', 'VC引当・セット生産の進捗・在庫の表で、下線の付いた品番を押すと、在庫と棚・これからの入荷と見積もり・セット・出荷が1枚で見られます。そこから各画面へも移れます。']
+  ]},
+  { id:'2026-12-26d', date:'12月26日', items:[
+    ['セット構成の登録の候補が、発注伝票から出ます', '管理 →「セット構成」の上に、まだ登録の無い SET の部品と数が出ます。確かめて、☑の物をまとめて登録できます。今の登録と伝票が違う物も分かります。']
+  ]},
   { id:'2026-12-26c', date:'12月26日', items:[
     ['トータルピッキングの SET の行に、「作業中」の発注書も出ます', '「ピッキング済み」に加えて「作業中」の発注も載ります。どちらの状態かと、残りの数・できた数が分かります。']
-  ]},
-  { id:'2026-12-26b', date:'12月26日', items:[
-    ['VC引当に「セットの発注」の列を足しました', '在庫が足りない品番に、セットの発注書を作れば足りるか、部品がそろっているかが出ます。'],
-    ['トータルピッキングの SET の行に、ピッキング済みの発注書が出ます', '印刷の「事務所用(SET・ZZZ)」です。「セット生産の進捗」で状態を「ピッキング済み」にした発注が載ります。']
-  ]},
-  { id:'2026-12-26a', date:'12月26日', items:[
-    ['「セット生産の進捗」で、在庫がいつマイナスになるかが分かります', '引当がかかっている発注を上に出し、そのあとはマイナスになる日の早い順です。「並び」で変えられます。']
   ]}
 ];
 var whatsNewDone = false; // 印を保存できない端末でも、開いている間に何度も出さない
@@ -21937,8 +22079,8 @@ function spEnsure(force){
     }catch(e){ S.bad = true; }
     S.loading = false; S.at = Date.now();
     if(state.role==='setProg' && !state.focusBusy && (JSON.stringify(S.d)!==before || S.bad || !S.shown)) render();
-    // VC引当の「セットの発注」の列(備考などを入力しているときは描き直さない)
-    if(state.role==='vcAlloc' && !state.focusBusy && !/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '') && (JSON.stringify(S.d)!==before || S.bad)) render();
+    // VC引当の「セットの発注」の列・管理のセット構成の候補(備考などを入力しているときは描き直さない)
+    if((state.role==='vcAlloc' || (state.role==='adminHub' && state.adminHubTab==='setBom' && !state.modal)) && !state.focusBusy && !/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '') && (JSON.stringify(S.d)!==before || S.bad)) render();
   })();
 }
 async function spUpdate(fn){
@@ -22057,6 +22199,160 @@ function spOrdersByCode(){
     .forEach(function(x){ (by[x.r.code] || (by[x.r.code] = [])).push({ r: x.r, s: x.s, made: spMade(x.r), left: spLeft(x.r) }); });
   return by;
 }
+/* ---------- 品番カルテ(2026-12-26) ----------
+   品番を押すと、在庫・これからの入荷と見積もり・セット・出荷を1枚で見せる小窓。見るだけで、データは変えない(発注の写しは「セット生産の進捗」と同じ読み方)。
+   render() で消えないよう、#app の外(body)に置く。大きい見積もり(stock-outlook)は小窓を開いたときだけ読む(5分は読み直さない。版が同じなら端末の写しを使う)。
+   使う所: icBtn(品番) を表の品番の所に置くだけ */
+var IC = null; // { code, back:[前に見た品番] }
+var icData = { ol: null, est: null, olAt: 0, wv: null, vo: null, dayAt: 0, bad: {} };
+function icStockOk(){ return !!(state.logiStock && state.logiStock.uploadedAt); }
+function icBomOk(){ return !!(state.setBom && Object.keys(state.setBom.sets || {}).length); }
+function icBtn(code){ return '<button type="button" class="ic-code" data-ic="'+esc(code)+'" title="品番カルテを開く">'+esc(code)+'</button>'; }
+function icOpen(code, back){
+  code = String(code || '').trim(); if(!code || !hasDataAccess()) return;
+  IC = { code: code, back: back || [], from: IC ? IC.from : document.activeElement };
+  icLoad(); icPaint(true);
+}
+function icClose(){
+  var el = document.getElementById('itemCard'), f = IC && IC.from; IC = null; if(el) el.remove();
+  try{ if(f && f.isConnected) f.focus({ preventScroll: true }); }catch(e){}
+}
+function icLoad(){
+  var D = icData, now = Date.now(), run = function(k, p){ D.bad[k] = false; return p.then(function(){ D.bad[k] = false; }, function(){ D.bad[k] = true; }).then(function(){ icPaint(); }); };
+  var get = function(key){ return loadKeyJson(key, function(){ return {}; }).then(function(v){ if(isUnverified(v)) throw new Error('load'); return v; }); };
+  // 前に読めなくて空のまま覚えている物は、読み直す。空のときは「無い」と言わず「読めませんでした」にする
+  if(state.logiStock && !state.logiStock.uploadedAt) state.logiStock = null;
+  run('stock', logiStockLoad().then(function(){ if(!icStockOk()) throw new Error('load'); }));
+  run('bom', setBomLoad(!icBomOk()).then(function(){ if(!icBomOk()) throw new Error('load'); }));
+  run('set', spEnsure().then(function(){ if(!spState().d) throw new Error('load'); }));
+  if(!D.ol || now-D.olAt > 300000) run('ol', Promise.all([get(STOCK_OUTLOOK_KEY), arrivalReceivedLoad()]).then(function(r){ if(!r[0].estimates) throw new Error('load'); D.ol = r[0]; D.est = outlookEstimateLines(D.ol).lines; D.olAt = Date.now(); }));
+  if(!D.wv || D.day!==todayStr() || now-D.dayAt > 60000) run('day', Promise.all([loadWorkVolumeOrEmpty(todayStr()), get(VC_ALLOC_KEYS.order)]).then(function(r){ if(isUnverified(r[0])) throw new Error('load'); D.wv = r[0]; D.vo = r[1]; D.day = todayStr(); D.dayAt = Date.now(); }));
+}
+/* 拠点ごとの在庫 { site: { qty, alloc } }、棚の一覧、引当を除いた合計 */
+function icStock(code){
+  var p = state.logiStock && state.logiStock.products && state.logiStock.products[code], out = { sites: {}, locs: [], free: 0, name: (p && p.name) || '', found: !!p }; if(!p) return out;
+  Object.keys(p.blocks || {}).forEach(function(b){
+    var x = p.blocks[b], k = stockSiteOfBlock(b), g = out.sites[k] || (out.sites[k] = { qty: 0, alloc: 0 }), al = 0;
+    Object.keys(x.locAlloc || {}).forEach(function(l){ al += Number(x.locAlloc[l])||0; });
+    g.qty += Number(x.qty)||0; g.alloc += al; out.free += (Number(x.qty)||0) - al;
+    Object.keys(x.locQty || {}).forEach(function(l){ if(Number(x.locQty[l])) out.locs.push({ site: k, loc: b+' '+shukeiLocLabel(l), qty: Number(x.locQty[l]), alloc: Number((x.locAlloc || {})[l])||0 }); });
+  });
+  out.locs.sort(function(a, b){ return (a.site==='takaya' ? 0 : 1)-(b.site==='takaya' ? 0 : 1) || b.qty-a.qty; });
+  return out;
+}
+/* これからの増減を日付順に(同じ日は入荷を先に)。数え方は「将来在庫」と同じ。noSet = ユニリンク(セットの発注)の入荷を入れない */
+function icFlow(code, free, noSet){
+  var D = icData, run = free, date = '', est = 0, arr = 0, L;
+  L = D.est.filter(function(x){ return x.code===code; }).map(function(x){ return { d: x.date, q: -(Number(x.qty)||0), t: (x.party || '見積もり')+(x.forecast ? '(予測)' : '') }; })
+    .concat(outlookArrivals(D.ol).filter(function(x){ return x.code===code && outlookCountable(x) && !(noSet && spIsUnilink(x.party)); }).map(function(x){
+      return { d: x.date, q: Number(x.qty)||0, t: '入荷予定 '+(x.party || '')+(x.no ? ' 発注'+x.no : '')+(x.late ? ' 遅れ('+todoDateLabel(x.late)+' の予定だった)' : '') }; }))
+    .filter(function(x){ return x.q; }).sort(function(a, b){ return String(a.d).localeCompare(String(b.d)) || (b.q>0 ? 1 : 0)-(a.q>0 ? 1 : 0); });
+  var rows = [];
+  L.forEach(function(x){
+    run += x.q; if(x.q<0) est -= x.q; else arr += x.q; if(run<0 && !date) date = x.d;
+    var p = rows[rows.length-1]; if(p && p.d===x.d && p.t===x.t && (p.q<0)===(x.q<0)){ p.q += x.q; p.after = run; } else rows.push({ d: x.d, t: x.t, q: x.q, after: run }); // 同じ日・同じ相手はまとめる
+  });
+  return { rows: rows, date: date, est: est, arr: arr, end: run };
+}
+function icHtml(){
+  var code = IC.code, D = icData, S = spState(), F = formatNum, wait = function(k){ return '<div class="ic-sub">'+(D.bad[k] ? '⚠️ 読めませんでした。閉じて、もう一度押してください' : '読み込み中…')+'</div>'; };
+  var st = icStock(code), sec = function(t, h){ return '<div class="ic-sec"><h3>'+t+'</h3>'+h+'</div>'; }, act = [];
+  var rowsAll = S.d ? Object.keys(S.d.rows || {}).map(function(k){ return S.d.rows[k]; }) : [];
+  var name = st.name || (rowsAll.filter(function(r){ return r.code===code; })[0] || {}).name || (D.est && ((D.est.filter(function(x){ return x.code===code; })[0] || {}).name || ((D.ol.arrivals || []).filter(function(x){ return x.code===code; })[0] || {}).name)) || '';
+  // 在庫
+  var hStock = !icStockOk() ? wait('stock') : !st.found ? '<div><b>ロジザードに在庫がありません</b></div>' :
+    '<table><thead><tr><th>倉庫</th><th class="n">在庫</th><th class="n">引当</th><th class="n">使える数</th></tr></thead><tbody>'+['takaya','tannan','other'].filter(function(k){ return st.sites[k] || k!=='other'; }).map(function(k){
+      var g = st.sites[k] || { qty: 0, alloc: 0 }; return '<tr><td>'+esc(stockSiteName(k))+'</td><td class="n">'+F(g.qty)+'</td><td class="n">'+F(g.alloc)+'</td><td class="n"><b>'+F(g.qty-g.alloc)+'</b></td></tr>'; }).join('')+'</tbody></table>'+
+    (st.locs.length ? '<div style="margin-top:6px;"><span class="ic-sub">棚: </span>'+st.locs.slice(0, 8).map(function(l){ return '<b>'+esc(l.loc)+'</b> '+F(l.qty)+(l.alloc ? '<span class="ic-sub">(引当 '+F(l.alloc)+')</span>' : ''); }).join(' ・ ')+(st.locs.length>8 ? ' <span class="ic-sub">ほか '+(st.locs.length-8)+'か所</span>' : '')+'</div>' : '')+
+    (state.logiStock.uploadedAt ? '<div class="ic-sub">ロジザードの在庫 '+esc(fmtDateTime(state.logiStock.uploadedAt))+' 取込</div>' : '');
+  // セットの発注
+  var ords = (spOrdersByCode() || {})[code] || [];
+  // これから
+  var hFlow;
+  if(!D.est || !icStockOk()) hFlow = wait(D.bad.stock ? 'stock' : 'ol');
+  else {
+    var f = icFlow(code, Math.max(0, st.free)), f2 = ords.length ? icFlow(code, st.free, true) : null, i0 = -1; f.rows.some(function(x, i){ if(x.after<0){ i0 = i; return true; } return false; });
+    var top = f.rows.slice(0, 10), more = f.rows.length-top.length;
+    hFlow = '<div>'+(f.date ? '<span class="ic-red">'+esc(todoDateLabel(f.date))+' にマイナスになります</span>' : f.rows.length ? '<b style="color:#067647;">今の予定では足ります</b>' : '<span class="ic-sub">入荷予定も見積もりもありません</span>')+
+        (f.rows.length ? ' <span class="ic-sub">使える数 '+F(Math.max(0, st.free))+' + 入荷予定 '+F(f.arr)+' − 見積もり '+F(f.est)+' = '+F(f.end)+'</span>' : '')+'</div>'+
+      (f2 && f2.date && f2.date!==f.date ? '<div class="ic-red">セットの発注が入らないと '+esc(todoDateLabel(f2.date))+' にマイナス</div>' : '')+
+      (top.length ? '<table style="margin-top:4px;"><thead><tr><th>日付</th><th>内容</th><th class="n">増減</th><th class="n">残り</th></tr></thead><tbody>'+top.concat(i0>=top.length ? [f.rows[i0]] : []).map(function(x, i){
+        return (i===top.length ? '<tr><td colspan="4" class="ic-sub">…</td></tr>' : '')+'<tr><td style="white-space:nowrap;">'+esc(todoDateLabel(x.d))+'</td><td>'+esc(x.t)+'</td><td class="n">'+(x.q>0 ? '+' : '−')+F(Math.abs(x.q))+'</td><td class="n'+(x.after<0 ? ' ic-red' : '')+'">'+F(x.after)+'</td></tr>'; }).join('')+'</tbody></table>'+
+        (more ? '<div class="ic-sub">全部で '+f.rows.length+'件のうち、近い '+top.length+'件'+(i0>=top.length ? 'と、マイナスになる行' : '')+'</div>' : '') : '');
+  }
+  // セット
+  var hSet = '', sets = (state.setBom && state.setBom.sets) || {}, pats = setBomPatterns(sets[code]);
+  if(!S.d || !icBomOk()) hSet = wait(icBomOk() ? 'set' : 'bom');
+  else {
+    if(ords.length) hSet += '<table><thead><tr><th>セットの発注</th><th>納期</th><th class="n">数</th><th class="n">できた</th><th>状態</th></tr></thead><tbody>'+ords.map(function(x){
+      return '<tr><td>'+esc(x.r.no)+(x.r.memo ? '<div class="ic-sub">'+esc(x.r.memo)+'</div>' : '')+'</td><td style="white-space:nowrap;">'+esc(todoDateLabel(x.r.due))+'</td><td class="n">'+F(x.r.qty)+'</td><td class="n">'+F(x.made)+'</td><td><b>'+SET_PROG_STATES[x.s]+'</b></td></tr>'; }).join('')+'</tbody></table>';
+    if(pats.length) hSet += pats.map(function(pt, i){ var y = setBomYield(pt);
+      return '<div style="margin-top:6px;"><b>構成部品'+(pats.length>1 ? ' '+esc(pt.name || 'パターン'+(i+1)) : '')+'</b>'+(y>1 ? ' <span class="ic-sub">(これで '+y+'個できる)</span>' : '')+'<table><tbody>'+pt.items.map(function(it){ var q = icStock(it.code);
+        return '<tr><td>'+icBtn(it.code)+' × '+esc(it.qty)+'</td><td>'+esc(q.name)+'</td><td class="n">'+(icStockOk() ? '使える数 '+F(q.free) : '')+'</td></tr>'; }).join('')+'</tbody></table></div>'; }).join('');
+    var uses = Object.keys(sets).filter(function(c){ return setBomPatterns(sets[c]).some(function(pt){ return pt.items.some(function(it){ return it.code===code; }); }); }).sort();
+    if(uses.length) hSet += '<div style="margin-top:6px;"><b>この品番を部品に使うセット</b> '+uses.slice(0, 20).map(icBtn).join('、 ')+(uses.length>20 ? ' ほか '+(uses.length-20)+'品番' : '')+'</div>';
+    var L = spLists(S.d), nos = {}; L.open.forEach(function(x){ (nos[x.r.no] || (nos[x.r.no] = [])).push(x); });
+    var need = Object.keys(nos).map(function(no){ var q = spParts(no).filter(function(p){ return p[0]===code; }).reduce(function(a, p){ return a + (Number(p[2])||0); }, 0); return { no: no, q: q, x: nos[no] }; }).filter(function(o){ return o.q; });
+    if(need.length) hSet += '<div style="margin-top:6px;"><b>部品として使う発注</b><table><tbody>'+need.sort(function(a, b){ return String(a.x[0].r.due).localeCompare(String(b.x[0].r.due)); }).slice(0, 10).map(function(o){
+      return '<tr><td>'+esc(o.no)+'</td><td>'+o.x.map(function(x){ return icBtn(x.r.code); }).join('、')+'</td><td style="white-space:nowrap;">'+esc(todoDateLabel(o.x[0].r.due))+'</td><td class="n">'+F(o.q)+'個 使う</td><td>'+SET_PROG_STATES[o.x[0].s]+'</td></tr>'; }).join('')+'</tbody></table>'+(need.length>10 ? '<div class="ic-sub">ほか '+(need.length-10)+'件</div>' : '')+'</div>';
+    if(!hSet) hSet = '<div class="ic-sub">セットの発注・構成の登録はありません</div>';
+  }
+  // 出荷
+  var hShip;
+  if(!D.wv) hShip = wait('day');
+  else {
+    var ship = wvActiveImports(D.wv).reduce(function(a, imp){ return a + (Number(((imp.byProduct || {})[code] || {}).totalQty)||0); }, 0);
+    var vc = ((D.vo && D.vo.lines) || []).reduce(function(a, l){ return a + (l[0]===code ? Number(l[6])||0 : 0); }, 0), days = ((D.vo && D.vo.workDates) || []).slice().sort();
+    hShip = '<div>今日の出荷(作業量CSV): <b>'+F(ship)+'</b> 個</div><div>VCの出荷指示'+(days.length ? '(作業日 '+esc(days.map(todoDateLabel).join('・'))+')' : '')+': <b>'+F(vc)+'</b> 個</div>';
+    if(vc) act.push(['vc', 'VC引当を開く']);
+  }
+  if(ords.length) act.unshift(['prog', 'セット生産の進捗を開く']);
+  act.push(['stock', '将来在庫を開く']);
+  return '<div class="ic-head"><div style="flex:1;min-width:0;"><h2 id="icTitle">'+esc(code)+'</h2><div>'+esc(name)+'</div></div>'+
+      (IC.back.length ? '<button type="button" class="vc-manage-toggle-btn" data-ic-back>← '+esc(IC.back[IC.back.length-1])+'</button>' : '')+'<button type="button" class="vc-manage-toggle-btn" data-ic-close>閉じる</button></div>'+
+    sec('在庫', hStock)+sec('これからの入荷と見積もり', hFlow)+sec('セット', hSet)+sec('出荷', hShip)+
+    '<div class="ic-act">'+act.map(function(a){ return '<button type="button" class="vc-manage-toggle-btn" data-ic-go="'+a[0]+'">'+a[1]+'</button>'; }).join('')+'</div>';
+}
+function icPaint(first){
+  if(!IC) return;
+  var el = document.getElementById('itemCard');
+  if(!el){ el = document.createElement('div'); el.id = 'itemCard'; el.className = 'ic-back'; el.innerHTML = '<div class="ic-card" role="dialog" aria-modal="true" aria-labelledby="icTitle" tabindex="-1"></div>'; document.body.appendChild(el); }
+  var card = el.firstChild, in0 = card.contains(document.activeElement) && document.activeElement!==card;
+  card.innerHTML = icHtml();
+  if(first){ el.scrollTop = 0; card.focus({ preventScroll: true }); } else if(in0) card.focus({ preventScroll: true });
+}
+/* 別の画面を開いて、その品番の所まで動かす(読み込みを待つため、少しの間くり返す) */
+function icGo(to, code){
+  var S = spState(), ords = (spOrdersByCode() || {})[code] || [];
+  icClose(); state.modal = null;
+  if(to==='prog'){ state.role = 'setProg'; S.tab = ords.length && ords.every(function(x){ return x.s==='done'; }) ? 'done' : 'open'; S.q = code; S.st = ''; S.open = ''; }
+  else if(to==='vc'){
+    var kind = 'piece'; try{ var d = state.vcAllocData, p = d && computeVcAlloc(d.order, d.dests, d.stock, state.shukeiPm).products.filter(function(x){ return x.code===code; })[0]; if(p && p.kind) kind = p.kind; }catch(e){}
+    state.role = 'vcAlloc'; state.vcAllocTab = kind; state.vcAllocOnlySet = state.vcAllocOnlyUnstocked = state.vcAllocOnlyCheck = false;
+  } else { state.role = 'stock'; state.stockTab = 'outlook'; state.outlookSite = ''; state.outlookCode = code; }
+  state.focusBusy = false; render(); window.scrollTo(0, 0);
+  var n = 0, role = state.role, t = setInterval(function(){
+    if(++n>40 || state.role!==role || IC){ clearInterval(t); return; }
+    var b = [].filter.call(document.querySelectorAll('#app .ic-code'), function(x){ return x.getAttribute('data-ic')===code && x.offsetParent; })[0]; if(!b) return;
+    clearInterval(t); b.scrollIntoView({ block: 'center' }); b.classList.add('ic-flash'); setTimeout(function(){ b.classList.remove('ic-flash'); }, 2500);
+  }, 200);
+}
+document.addEventListener('click', function(ev){
+  var t = ev.target; if(!t || !t.closest) return; var b;
+  if((b = t.closest('[data-ic]'))){ ev.preventDefault(); var c = b.getAttribute('data-ic'); icOpen(c, IC && b.closest('#itemCard') ? (c===IC.code ? IC.back : IC.back.concat(IC.code)) : []); }
+  else if(!IC) return;
+  else if(t.closest('[data-ic-close]') || t.id==='itemCard') icClose();
+  else if(t.closest('[data-ic-back]')){ var bk = IC.back.slice(), p = bk.pop(); icOpen(p, bk); }
+  else if((b = t.closest('[data-ic-go]'))) icGo(b.getAttribute('data-ic-go'), IC.code);
+});
+document.addEventListener('keydown', function(e){
+  if(!IC || document.querySelector('.app-dialog-back')) return;
+  if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); icClose(); }
+  else if(e.key==='Tab'){ // 小窓の外へ出さない
+    var L = document.querySelectorAll('#itemCard button'), a = document.activeElement, i = [].indexOf.call(L, a); if(!L.length) return;
+    if(i===-1 || (e.shiftKey ? i===0 : i===L.length-1)){ e.preventDefault(); L[e.shiftKey ? L.length-1 : 0].focus(); }
+  }
+}, true);
 /* ---------- 部品を出荷集計表へ(2026-12-25) ----------
    発注書のマイナスの行(セットを作るのに使う部品)を、選んだ発注書の分だけ出荷集計表(この端末の入力中の表)に足す。
    高屋の棚にある分は高屋へ、足りない分は丹南へ。在庫 = ロジザードの在庫から引当を引いた数(出荷集計表に出る区画だけ。SET などは数えない)。
@@ -22174,7 +22470,7 @@ function renderSetProg(){
     var badge = m && m.rank<2 ? '<div style="margin-top:3px;"><span class="hd-chip '+(m.rank ? 'is-acc' : 'sp-hot')+'" style="max-width:none;">'+(m.alloc ? '引当 '+formatNum(m.alloc) : '')+(m.vc ? (m.alloc ? '・' : '')+'VC指示 '+formatNum(m.vc) : '')+(m.rank ? '' : ' 在庫が足りない')+'</span></div>' : '';
     var need = !edit ? '' : '<td class="sp-need" data-l="マイナス" style="white-space:nowrap;">'+(!m ? '<span class="sk-minor">'+(S.needBad ? '読めません' : '計算中…')+'</span>' : (m.date ? '<b'+(early ? ' style="color:#B42318;"' : '')+'>'+esc(todoDateLabel(m.date))+'</b>' : '<span class="sk-minor">見積もりは足りる</span>')+(early ? '<div class="sk-minor" style="color:#B42318;">納期までに足りない</div>' : '')+'<div class="sk-minor">今の在庫 '+formatNum(m.stock)+'</div>')+'</td>';
     return '<tr'+s+'>'+(chk ? '<td><input type="checkbox" class="sp-chk" data-sp-sel="'+esc(r.no)+'" aria-label="発注'+esc(r.no)+'の部品を選ぶ"'+(S.sel && S.sel[r.no] ? ' checked' : '')+(np ? '' : ' disabled title="部品(マイナスの行)がありません"')+'></td>' : '')+'<td style="white-space:nowrap;"><b>'+esc(todoDateLabel(r.due))+'</b>'+(chip ? '<div style="margin-top:2px;">'+chip+'</div>' : '')+'</td>'+
-      '<td class="sp-item"><b>'+esc(r.code)+'</b> <span class="sk-minor">発注 '+esc(r.no)+'</span><div>'+esc(r.name)+'</div>'+(np || r.sent ? '<div class="sk-minor">'+(np ? '部品 '+np+'品番' : '')+(r.sent ? ' ・ '+esc(todoDateLabel(r.sent))+' に集計表へ送った' : '')+'</div>' : '')+badge+(r.memo ? '<div class="sp-memo">📝 '+todoTextHtml(r.memo)+'</div>' : '')+'</td>'+need+
+      '<td class="sp-item">'+icBtn(r.code)+' <span class="sk-minor">発注 '+esc(r.no)+'</span><div>'+esc(r.name)+'</div>'+(np || r.sent ? '<div class="sk-minor">'+(np ? '部品 '+np+'品番' : '')+(r.sent ? ' ・ '+esc(todoDateLabel(r.sent))+' に集計表へ送った' : '')+'</div>' : '')+badge+(r.memo ? '<div class="sp-memo">📝 '+todoTextHtml(r.memo)+'</div>' : '')+'</td>'+need+
       '<td class="num" data-l="発注">'+formatNum(r.qty)+'</td><td class="num" data-l="できた">'+formatNum(made)+'</td>'+
       '<td class="num" data-l="残り"><b>'+formatNum(left)+'</b><div class="hbar" style="width:70px;"><i style="width:'+pct+'%;"></i></div><div class="sk-minor">'+pct+'%</div></td>'+last+'</tr>'+
       (on && edit ? spDetail(x, s, dis, today) : '');
@@ -22196,7 +22492,7 @@ function spDetail(x, s, dis, today){
       '<button type="button" class="vc-manage-toggle-btn" data-sp-close="'+k+'"'+dis+'>計上済みにする</button>'+
       '<button type="button" class="vc-manage-toggle-btn" data-sp-skip="'+esc(r.code)+'"'+dis+'>この品番を対象外にする</button></div>'+
     '<div class="sp-hist">'+(hist.length ? '<b>入れた数</b> '+hist.map(function(m){ return '<span class="sp-made">'+esc(todoDateLabel(m.d))+' <b>'+formatNum(m.n)+'</b>個 <button type="button" data-sp-del="'+k+'" data-id="'+esc(m.id)+'" aria-label="'+esc(todoDateLabel(m.d))+'の'+formatNum(m.n)+'個を取り消す"'+dis+'>取り消す</button></span>'; }).join('') : '<span class="sk-minor">できた数はまだ入っていません</span>')+'</div>'+
-    (spParts(r.no).length ? '<div class="sp-hist" style="margin-top:8px;"><b>この伝票の部品</b> '+spParts(r.no).map(function(p){ return '<span class="sp-made"><b>'+esc(p[0])+'</b> '+esc(p[1])+' <b>'+formatNum(p[2])+'</b>個</span>'; }).join('')+'</div>' : '')+'</td></tr>';
+    (spParts(r.no).length ? '<div class="sp-hist" style="margin-top:8px;"><b>この伝票の部品</b> '+spParts(r.no).map(function(p){ return '<span class="sp-made">'+icBtn(p[0])+' '+esc(p[1])+' <b>'+formatNum(p[2])+'</b>個</span>'; }).join('')+'</div>' : '')+'</td></tr>';
 }
 function spFilterDom(){
   var q = spNorm(spState().q), n = 0;

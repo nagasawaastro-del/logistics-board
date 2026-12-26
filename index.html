@@ -2577,6 +2577,8 @@ html[data-app-theme="dark"] svg [stroke="#fff" i]{stroke:var(--dk-line)}
   window.storage = {
     /* この端末が覚えている読み込み結果を捨てる(サーバーの関数がキーを書き換えた直後に、確実に読み直すため) */
     forget: function(key){ forgetCache(key); },
+    /* 次に読むとき、数秒前の版の確認を使わず、もう一度版を確かめる(値は捨てないので、変わっていなければ本体は読まない。2026-12-26) */
+    recheck: function(key){ if(verSnap) delete verSnap.vers[key]; },
     /* 書き込み操作の通し番号。4秒更新(pollTick)が「自分の取得中に書き込みが
        あったか」を判定し、保存前に取得した古いデータで画面の状態を上書きしない
        ために使う。 */
@@ -9994,7 +9996,7 @@ async function tpickPrintSaved(taskId, bids, src, skipBomCheck){
   // SET の行に、部品を集め終わった(状態が「ピッキング済み」か「作業中」の)発注書を出す(2026-12-26)
   var isSet = function(it){ return String(it.b||'').trim().toUpperCase()==='SET'; }, hasSet = bs.some(function(b){ return b.who==='office' && b.items.some(isSet); }), ords = null;
   if(hasSet){
-    var SP = spState(); window.storage.forget(SET_PROG_KEY); // ほかの端末が直前に変えた状態も入れる
+    var SP = spState(); window.storage.recheck(SET_PROG_KEY); // ほかの端末が直前に変えた状態も入れる
     await spEnsure(true); ords = SP.bad ? null : spOrdersByCode();
   }
   var pickedFor = function(who, it){ return who==='office' && ords && isSet(it) ? (ords[it.c] || []).filter(function(x){ return x.s==='picked' || x.s==='wip'; }) : null; };
@@ -17300,6 +17302,11 @@ function exportStockCsv(kind){
      ・見積もりの入っていない在庫 = 在庫があるのに、今日以降の見積もりが1件も無い品番
    数量はピース。拠点は明細の倉庫コード(弥生の倉庫コード: 高屋 0018・丹南 0000)で分ける。 */
 var STOCK_OUTLOOK_KEY = 'stock-outlook';
+/* 見積もりの元(約1.1MB)を読む。同時に2か所から頼まれたら、1回の読み込みを分け合う(通信量を減らすため。2026-12-26)。読めなければ null か、確かめられていない印の付いた値 */
+var stockOutlookBusy = null;
+function stockOutlookRead(){
+  return stockOutlookBusy || (stockOutlookBusy = loadKeyJson(STOCK_OUTLOOK_KEY, function(){ return {}; }).then(function(v){ stockOutlookBusy = null; return v; }, function(e){ stockOutlookBusy = null; throw e; }));
+}
 var COOP_PLANS_KEY = 'coop-plans'; // 生協の企画の一覧(見積もりごとに品番の数と数量だけ。kintone の同期のときに作る。トップページの「今週の生協企画」用。2026-10-29)
 var STOCK_OUTLOOK_STATUS_KEY = 'stock-outlook-status'; // 最後に取り込んだ日時と件数だけ(在庫・kintone取込の画面で、大きな本体を読まずに出す)
 function outlookSiteOfWarehouse(code){
@@ -22065,7 +22072,7 @@ function spEnsure(force){
       if(isUnverified(r[0])) throw new Error('load');
       var d = r[0], stt = r[1];
       if(!d.syncedAt || (stt && stt.syncedAt && stt.syncedAt!==d.syncedAt)){
-        var ol = await loadKeyJson(STOCK_OUTLOOK_KEY, function(){ return null; });
+        var ol = await stockOutlookRead();
         if(ol && !isUnverified(ol) && ol.syncedAt && (!d.syncedAt || ol.syncedAt>d.syncedAt)){
           window.storage.forget(ARRIVAL_RECENT_KEY); // 端末が覚えている古い一覧を使わない
           var rc = await loadKeyJson(ARRIVAL_RECENT_KEY, function(){ return null; }), recent = (rc && !isUnverified(rc) && rc.lines) || [];
@@ -22141,8 +22148,8 @@ function spNeedLoad(force){
       if(isUnverified(r[0]) || isUnverified(r[1])) throw new Error('load');
       var n = r[0] || {}, at = ((r[1] || {}).logizard || {}).at || '', oldL = !n.lines || n.syncedAt!==d.syncedAt, oldS = oldL || !n.stock || !at || n.stockAt!==at;
       if(oldS){
-        var g = await Promise.all([oldL ? loadKeyJson(STOCK_OUTLOOK_KEY, function(){ return null; }) : null, loadKeyJson(SHUKEI_KEYS.logizard, function(){ return null; })]);
-        if((oldL && (!g[0] || isUnverified(g[0]))) || !g[1] || isUnverified(g[1]) || !g[1].products) throw new Error('load');
+        var g = await Promise.all([oldL ? stockOutlookRead() : null, loadKeyJson(SHUKEI_KEYS.logizard, function(){ return null; })]);
+        if((oldL && (!g[0] || isUnverified(g[0]) || !g[0].syncedAt)) || !g[1] || isUnverified(g[1]) || !g[1].products) throw new Error('load');
         var nx = { syncedAt: oldL ? g[0].syncedAt : n.syncedAt, lines: oldL ? spNeedLines(g[0], codes) : n.lines, stockAt: g[1].uploadedAt || '', stock: spNeedStock(g[1], codes) };
         if(JSON.stringify(nx)!==JSON.stringify({ syncedAt: n.syncedAt, lines: n.lines, stockAt: n.stockAt, stock: n.stock }) && !isReadOnlyAccount()) await tpickKvUpdate(SET_NEED_KEY, function(){ return nx; });
         n = nx;
@@ -22201,10 +22208,38 @@ function spOrdersByCode(){
 }
 /* ---------- 品番カルテ(2026-12-26) ----------
    品番を押すと、在庫・これからの入荷と見積もり・セット・出荷を1枚で見せる小窓。見るだけで、データは変えない(発注の写しは「セット生産の進捗」と同じ読み方)。
-   render() で消えないよう、#app の外(body)に置く。大きい見積もり(stock-outlook)は小窓を開いたときだけ読む(5分は読み直さない。版が同じなら端末の写しを使う)。
+   render() で消えないよう、#app の外(body)に置く。
+   見積もりの元(stock-outlook、約1.1MB)は端末ごとに読まない。その日の最初の1台だけが読んで、増減だけの小さな kv「item-flow」に写し、ほかの端末は写しを読む(通信量を減らすため)。
+   item-flow = { syncedAt(見積もり), day(作った日), d:[日付], p:[相手], e:{ 品番:[[日付の番号, 相手の番号, 数]] }, a:{ 品番:[[日付の番号, 相手の番号, 数, 発注番号, 元の予定日, レコード番号]] }, n:{ 在庫に無い品番: 商品名 } }
    使う所: icBtn(品番) を表の品番の所に置くだけ */
 var IC = null; // { code, back:[前に見た品番] }
-var icData = { ol: null, est: null, olAt: 0, wv: null, vo: null, dayAt: 0, bad: {} };
+var ITEM_FLOW_KEY = 'item-flow';
+var icData = { flow: null, olAt: 0, wv: null, vo: null, dayAt: 0, bad: {} };
+function icFlowMake(ol){
+  var ds = {}, ps = {}, out = { syncedAt: ol.syncedAt || '', day: todayStr(), d: [], p: [], e: {}, a: {}, n: {} }, P = (state.logiStock && state.logiStock.products) || {};
+  var idx = function(m, L, v){ if(m[v]===undefined){ m[v] = L.length; L.push(v); } return m[v]; };
+  var name = function(x){ if(x.name && !(P[x.code] && P[x.code].name) && !out.n[x.code]) out.n[x.code] = x.name; };
+  outlookEstimateLines(ol).lines.forEach(function(x){
+    var q = Number(x.qty)||0; if(!q) return; name(x);
+    var L = out.e[x.code] || (out.e[x.code] = []), d = idx(ds, out.d, x.date), p = idx(ps, out.p, (x.party || '見積もり')+(x.forecast ? '(予測)' : ''));
+    var o = L.filter(function(y){ return y[0]===d && y[1]===p; })[0]; if(o) o[2] += q; else L.push([d, p, q]);
+  });
+  // 入荷済みの印はあとから付くので、ここでは外さず、出すときに外す
+  (ol.arrivals || []).filter(outlookCountable).forEach(function(x){
+    var q = Number(x.qty)||0; if(!q) return; name(x);
+    (out.a[x.code] || (out.a[x.code] = [])).push([idx(ds, out.d, x.date), idx(ps, out.p, x.party || ''), q, x.no || '', x.late || '', String(x.recordId || '')]);
+  });
+  return out;
+}
+async function icFlowLoad(get){
+  var r = await Promise.all([get(STOCK_OUTLOOK_STATUS_KEY), get(ITEM_FLOW_KEY), arrivalReceivedLoad()]), at = r[0].syncedAt || '', f = r[1];
+  if(f.e && at && f.syncedAt===at && f.day===todayStr()) return f;
+  await logiStockLoad(); // 商品名は在庫に無い品番の分だけ写す
+  var ol = await stockOutlookRead(); if(!ol || isUnverified(ol) || !ol.estimates) throw new Error('load');
+  f = icFlowMake(ol);
+  if(!isReadOnlyAccount() && icStockOk()) try{ await tpickKvUpdate(ITEM_FLOW_KEY, function(cur){ return cur.syncedAt===f.syncedAt && cur.day===f.day ? false : f; }); }catch(e){}
+  return f;
+}
 function icStockOk(){ return !!(state.logiStock && state.logiStock.uploadedAt); }
 function icBomOk(){ return !!(state.setBom && Object.keys(state.setBom.sets || {}).length); }
 function icBtn(code){ return '<button type="button" class="ic-code" data-ic="'+esc(code)+'" title="品番カルテを開く">'+esc(code)+'</button>'; }
@@ -22225,7 +22260,7 @@ function icLoad(){
   run('stock', logiStockLoad().then(function(){ if(!icStockOk()) throw new Error('load'); }));
   run('bom', setBomLoad(!icBomOk()).then(function(){ if(!icBomOk()) throw new Error('load'); }));
   run('set', spEnsure().then(function(){ if(!spState().d) throw new Error('load'); }));
-  if(!D.ol || now-D.olAt > 300000) run('ol', Promise.all([get(STOCK_OUTLOOK_KEY), arrivalReceivedLoad()]).then(function(r){ if(!r[0].estimates) throw new Error('load'); D.ol = r[0]; D.est = outlookEstimateLines(D.ol).lines; D.olAt = Date.now(); }));
+  if(!D.flow || D.flow.day!==todayStr() || now-D.olAt > 300000) run('ol', icFlowLoad(get).then(function(f){ D.flow = f; D.olAt = Date.now(); }));
   if(!D.wv || D.day!==todayStr() || now-D.dayAt > 60000) run('day', Promise.all([loadWorkVolumeOrEmpty(todayStr()), get(VC_ALLOC_KEYS.order)]).then(function(r){ if(isUnverified(r[0])) throw new Error('load'); D.wv = r[0]; D.vo = r[1]; D.day = todayStr(); D.dayAt = Date.now(); }));
 }
 /* 拠点ごとの在庫 { site: { qty, alloc } }、棚の一覧、引当を除いた合計 */
@@ -22242,10 +22277,10 @@ function icStock(code){
 }
 /* これからの増減を日付順に(同じ日は入荷を先に)。数え方は「将来在庫」と同じ。noSet = ユニリンク(セットの発注)の入荷を入れない */
 function icFlow(code, free, noSet){
-  var D = icData, run = free, date = '', est = 0, arr = 0, L;
-  L = D.est.filter(function(x){ return x.code===code; }).map(function(x){ return { d: x.date, q: -(Number(x.qty)||0), t: (x.party || '見積もり')+(x.forecast ? '(予測)' : '') }; })
-    .concat(outlookArrivals(D.ol).filter(function(x){ return x.code===code && outlookCountable(x) && !(noSet && spIsUnilink(x.party)); }).map(function(x){
-      return { d: x.date, q: Number(x.qty)||0, t: '入荷予定 '+(x.party || '')+(x.no ? ' 発注'+x.no : '')+(x.late ? ' 遅れ('+todoDateLabel(x.late)+' の予定だった)' : '') }; }))
+  var f = icData.flow, run = free, date = '', est = 0, arr = 0, L, marks = (state.arrivalReceived && state.arrivalReceived.marks) || {};
+  L = (f.e[code] || []).map(function(x){ return { d: f.d[x[0]], q: -x[2], t: f.p[x[1]] }; })
+    .concat((f.a[code] || []).filter(function(x){ return !marks[x[5]] && !(noSet && spIsUnilink(f.p[x[1]])); }).map(function(x){
+      return { d: f.d[x[0]], q: x[2], t: '入荷予定 '+f.p[x[1]]+(x[3] ? ' 発注'+x[3] : '')+(x[4] ? ' 遅れ('+todoDateLabel(x[4])+' の予定だった)' : '') }; }))
     .filter(function(x){ return x.q; }).sort(function(a, b){ return String(a.d).localeCompare(String(b.d)) || (b.q>0 ? 1 : 0)-(a.q>0 ? 1 : 0); });
   var rows = [];
   L.forEach(function(x){
@@ -22258,7 +22293,7 @@ function icHtml(){
   var code = IC.code, D = icData, S = spState(), F = formatNum, wait = function(k){ return '<div class="ic-sub">'+(D.bad[k] ? '⚠️ 読めませんでした。閉じて、もう一度押してください' : '読み込み中…')+'</div>'; };
   var st = icStock(code), sec = function(t, h){ return '<div class="ic-sec"><h3>'+t+'</h3>'+h+'</div>'; }, act = [];
   var rowsAll = S.d ? Object.keys(S.d.rows || {}).map(function(k){ return S.d.rows[k]; }) : [];
-  var name = st.name || (rowsAll.filter(function(r){ return r.code===code; })[0] || {}).name || (D.est && ((D.est.filter(function(x){ return x.code===code; })[0] || {}).name || ((D.ol.arrivals || []).filter(function(x){ return x.code===code; })[0] || {}).name)) || '';
+  var name = st.name || (rowsAll.filter(function(r){ return r.code===code; })[0] || {}).name || (D.flow && D.flow.n[code]) || '';
   // 在庫
   var hStock = !icStockOk() ? wait('stock') : !st.found ? '<div><b>ロジザードに在庫がありません</b></div>' :
     '<table><thead><tr><th>倉庫</th><th class="n">在庫</th><th class="n">引当</th><th class="n">使える数</th></tr></thead><tbody>'+['takaya','tannan','other'].filter(function(k){ return st.sites[k] || k!=='other'; }).map(function(k){
@@ -22269,7 +22304,7 @@ function icHtml(){
   var ords = (spOrdersByCode() || {})[code] || [];
   // これから
   var hFlow;
-  if(!D.est || !icStockOk()) hFlow = wait(D.bad.stock ? 'stock' : 'ol');
+  if(!D.flow || !icStockOk()) hFlow = wait(D.bad.stock ? 'stock' : 'ol');
   else {
     var f = icFlow(code, Math.max(0, st.free)), f2 = ords.length ? icFlow(code, st.free, true) : null, i0 = -1; f.rows.some(function(x, i){ if(x.after<0){ i0 = i; return true; } return false; });
     var top = f.rows.slice(0, 10), more = f.rows.length-top.length;

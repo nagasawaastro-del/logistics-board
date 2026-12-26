@@ -1734,7 +1734,7 @@ body.tpick-cam-on .modal-card{ padding-bottom:calc(var(--tpick-cam-h, 280px) + 2
 .client-hub .ch-field>span{font-size:12px;color:var(--slate-500);}
 .client-hub input[type=month],.client-hub input[type=date],.client-hub input[type=number],.client-hub input[type=text],.client-hub select,.client-hub textarea{border:1px solid var(--paper-line);border-radius:8px;padding:7px 9px;font-size:14px;font-family:inherit;}
 .client-hub .report-table input,.client-hub .report-table select{padding:4px 6px;font-size:13px;}
-.sp-table td{vertical-align:middle;} .sp-table th{white-space:nowrap;} .sp-table th.num{text-align:right;} .sp-item{min-width:220px;} .sp-memo{font-size:12px;color:#B54708;overflow-wrap:anywhere;} html[data-app-theme="dark"] .sp-memo{color:#FDB022;} .client-hub .sp-table input.sp-n{width:76px;min-height:38px;text-align:right;font-size:16px;} .client-hub .sp-table select{min-height:38px;} .sp-bar{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin:0 0 10px;font-size:14px;} .client-hub .sp-table input.sp-chk{width:22px;height:22px;} .sp-btn{margin-right:0;white-space:nowrap;}
+.sp-table td{vertical-align:middle;} .sp-table th{white-space:nowrap;} .sp-table th.num{text-align:right;} .sp-item{min-width:170px;} .sp-memo{font-size:12px;color:#B54708;overflow-wrap:anywhere;} html[data-app-theme="dark"] .sp-memo{color:#FDB022;} .client-hub .sp-table input.sp-n{width:76px;min-height:38px;text-align:right;font-size:16px;} .client-hub .sp-table select{min-height:38px;} .sp-bar{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin:0 0 10px;font-size:14px;} .client-hub .sp-table input.sp-chk{width:22px;height:22px;} .sp-btn{margin-right:0;white-space:nowrap;} .hd-chip.sp-hot{background:#FEE4E2;color:#B42318;font-weight:700;} html[data-app-theme="dark"] .hd-chip.sp-hot{background:rgba(240,68,56,.24);color:#FDA29B;}
 @media (max-width:720px){ .sp-table,.sp-table tbody{display:block;} .sp-table thead{display:none;} .sp-table tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:10px 0;border-bottom:1px solid var(--paper-line);} .sp-table td,html:not([data-app-theme="dark"]) .sp-table td{border-bottom:0;padding:0;} .sp-table td.sp-item{flex:1 1 65%;min-width:0;} .sp-table td[data-l]::before{content:attr(data-l) ' ';font-size:12px;color:var(--slate-500);} .sp-table .hbar{display:none;} .sp-table td.num .sk-minor{display:inline;margin-left:4px;} .sp-table .sp-detail{padding:10px;background:var(--paper-100);} .sp-table .sp-detail td{flex:1 1 100%;} }
 .sp-detail td{background:var(--paper-100);} .sp-hist{font-size:13px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;} .sp-made{border:1px solid var(--paper-line);border-radius:8px;padding:4px 8px;background:var(--paper-50);} .sp-made button{border:0;background:none;color:#B42318;font-size:12px;text-decoration:underline;cursor:pointer;min-height:28px;} html[data-app-theme="dark"] .sp-made button{color:#FDA29B;}
 .client-hub .ch-period{font-size:14px;font-weight:700;padding-bottom:9px;}
@@ -19356,14 +19356,14 @@ document.addEventListener('click', function(ev){
    モニターには出さない(押す人がいないため)。確認画面が出ている間は、閉じてから出す */
 var WHATS_NEW_KEY = 'll-whats-new-seen';
 var WHATS_NEW = [
+  { id:'2026-12-26a', date:'12月26日', items:[
+    ['「セット生産の進捗」で、在庫がいつマイナスになるかが分かります', '引当がかかっている発注を上に出し、そのあとはマイナスになる日の早い順です。「並び」で変えられます。']
+  ]},
   { id:'2026-12-25h', date:'12月25日', items:[
     ['「セット生産の進捗」の状態に「ピッキング済み」を足しました', '部品を集め終わった発注に選んでください。できた数を入れると、自動で「作業中」に変わります。']
   ]},
   { id:'2026-12-25g', date:'12月25日', items:[
     ['「セット生産の進捗」は、部品のある発注だけになりました', '部品(マイナスの行)の無い発注は「部品なし」のタブに分け、上の数字にも入れません。']
-  ]},
-  { id:'2026-12-25f', date:'12月25日', items:[
-    ['「セット生産の進捗」から、部品を出荷集計表へ送れます', '発注伝票に☑を付けて「☑の部品を出荷集計表へ」を押します。高屋の棚にある分は高屋へ、足りない分は丹南の集計表へ入ります。']
   ]}
 ];
 var whatsNewDone = false; // 印を保存できない端末でも、開いている間に何度も出さない
@@ -21914,6 +21914,92 @@ function spLists(d){
     closed: all.filter(function(x){ return x.r.closed && !skip[x.r.code]; }).sort(function(a, b){ return String(b.r.closed.d).localeCompare(String(a.r.closed.d)); }),
     skip: all.filter(function(x){ return !x.r.closed && skip[x.r.code]; }) };
 }
+/* ---------- いつマイナスになるか・引当がかかっているか(2026-12-26) ----------
+   ・マイナスになる日 = 今の在庫(ロジザード。引当を除く。全部の拠点)から見積もりを日付順に引いて、はじめて0を下回る日(数え方は 在庫 →「将来在庫」と同じ)。
+     ユニリンクの発注の入荷は足さない(作らないと、いつ足りなくなるかを見るため)。同じ品番の発注が2つ以上あれば、納期の早い発注の分から在庫に足して、次の発注の日を出す。
+     できた数は、仕入が計上されて在庫に入るまで数えない(足りなくなる日を遅く見せないため)
+   ・引当 = ロジザードの在庫の引当数 + 在庫のあとに取り込んだ出荷(作業量CSV取込)の引当数。vc = VC の出荷指示(作業日が在庫の日より前の物は、済んだとみなして入れない)
+   見積もり(約1MB)と在庫(約0.3MB)は大きいので、セット生産の品番の分だけを小さな kv「set-need」に写し、元が新しくなったときだけ最初の1台が作り直す。
+   set-need = { syncedAt(見積もり), stockAt(在庫), lines:{ 品番:[[日付, 増減]] }, stock:{ 品番:[引当を除いた在庫, 引当数] } } */
+var SET_NEED_KEY = 'set-need';
+function spNeedCodes(d){ var m = {}; Object.keys((d && d.rows) || {}).forEach(function(k){ if(!d.rows[k].closed) m[d.rows[k].code] = true; }); return m; }
+function spNeedLines(ol, codes){
+  var by = {}, add = function(x, q){ if(!codes[x.code] || !q) return; var g = by[x.code] || (by[x.code] = {}); (g[x.date] || (g[x.date] = [0, 0]))[q>0 ? 0 : 1] += q; };
+  outlookEstimateLines(ol).lines.forEach(function(x){ add(x, -(Number(x.qty)||0)); });
+  outlookArrivals(ol).filter(outlookCountable).forEach(function(x){ if(!spIsUnilink(x.party)) add(x, Number(x.qty)||0); });
+  var out = {};
+  Object.keys(by).forEach(function(c){ out[c] = []; Object.keys(by[c]).sort().forEach(function(d){ by[c][d].forEach(function(q){ if(q) out[c].push([d, q]); }); }); }); // 同じ日は入荷を先に
+  return out;
+}
+function spNeedStock(lz, codes){
+  var out = {};
+  Object.keys(codes).forEach(function(c){
+    var p = lz.products[c], q = 0, a = 0; if(!p) return;
+    Object.keys(p.blocks || {}).forEach(function(b){ var x = p.blocks[b]; q += Number(x.qty)||0; Object.keys(x.locAlloc || {}).forEach(function(l){ a += Number(x.locAlloc[l])||0; }); });
+    out[c] = [q-a, a];
+  });
+  return out;
+}
+function spNeedLoad(force){
+  var S = spState(), d = S.d;
+  if(!d || !d.rows || !d.syncedAt || S.needBusy || (!force && S.needAt && Date.now()-S.needAt < 300000 && S.needFor===d.syncedAt)) return;
+  S.needBusy = true; S.needFor = d.syncedAt;
+  (async function(){
+    var before = JSON.stringify([S.need, S.alloc]);
+    try{
+      var codes = spNeedCodes(d), r = await Promise.all([loadKeyJson(SET_NEED_KEY, function(){ return {}; }), loadKeyJson(SHARED_DATA_META_KEY, function(){ return {}; })]);
+      if(isUnverified(r[0]) || isUnverified(r[1])) throw new Error('load');
+      var n = r[0] || {}, at = ((r[1] || {}).logizard || {}).at || '', oldL = !n.lines || n.syncedAt!==d.syncedAt, oldS = oldL || !n.stock || !at || n.stockAt!==at;
+      if(oldS){
+        var g = await Promise.all([oldL ? loadKeyJson(STOCK_OUTLOOK_KEY, function(){ return null; }) : null, loadKeyJson(SHUKEI_KEYS.logizard, function(){ return null; })]);
+        if((oldL && (!g[0] || isUnverified(g[0]))) || !g[1] || isUnverified(g[1]) || !g[1].products) throw new Error('load');
+        var nx = { syncedAt: oldL ? g[0].syncedAt : n.syncedAt, lines: oldL ? spNeedLines(g[0], codes) : n.lines, stockAt: g[1].uploadedAt || '', stock: spNeedStock(g[1], codes) };
+        if(JSON.stringify(nx)!==JSON.stringify({ syncedAt: n.syncedAt, lines: n.lines, stockAt: n.stockAt, stock: n.stock }) && !isReadOnlyAccount()) await tpickKvUpdate(SET_NEED_KEY, function(){ return nx; });
+        n = nx;
+      }
+      // 在庫のあとに取り込んだ出荷の引当(在庫の日〜3日先の作業日。長くても7日前から)
+      var today = todayStr(), sd = n.stockAt ? new Date(n.stockAt) : new Date(), from = sd.getFullYear()+'-'+String(sd.getMonth()+1).padStart(2,'0')+'-'+String(sd.getDate()).padStart(2,'0'), days = [], A = {};
+      var first = from < shiftDateStr(today, -7) ? shiftDateStr(today, -7) : from, of = function(c){ return A[c] || (A[c] = { late: 0, vc: 0 }); };
+      for(var x = first; x<=shiftDateStr(today, 3); x = shiftDateStr(x, 1)) days.push(x);
+      var g2 = await Promise.all([loadKeyJson(VC_ALLOC_KEYS.order, function(){ return null; })].concat(days.map(loadWorkVolumeOrEmpty)));
+      g2.slice(1).forEach(function(wv){ if(isUnverified(wv)) throw new Error('load'); wvActiveImports(wv).forEach(function(imp){
+        if(!(Date.parse(imp.importedAt || '') > sd.getTime())) return;
+        Object.keys(imp.byProduct || {}).forEach(function(c){ if(codes[c]) of(c).late += Number(imp.byProduct[c].totalQty)||0; });
+      }); });
+      var vo = g2[0], vd = (vo && !isUnverified(vo) && vo.workDates) || [], vLast = vd.slice().sort().pop() || '';
+      if(vLast && vLast>=from) vo.lines.forEach(function(l){ if(codes[l[0]]) of(l[0]).vc += Number(l[6])||0; });
+      S.need = n; S.alloc = A; S.needBad = false;
+    }catch(e){ S.needBad = true; }
+    S.needBusy = false; S.needAt = Date.now();
+    if(state.role==='setProg' && !state.focusBusy && (S.needBad || JSON.stringify([S.need, S.alloc])!==before)) render();
+  })();
+}
+/* 発注ごとの { stock, date(マイナスになる日。足りるなら ''), alloc(引当), vc, rank(0 = 引当があって在庫が足りない / 1 = 引当がある / 2 = なし) }。まだ読めていなければ null */
+function spNeedMap(d){
+  var S = spState(), N = S.need, today = todayStr(), by = {}, out = {}; if(!N || !N.lines || !N.stock) return null;
+  Object.keys(d.rows).forEach(function(k){ var r = d.rows[k]; if(!r.closed) (by[r.code] || (by[r.code] = [])).push({ k: k, r: r }); });
+  Object.keys(by).forEach(function(c){
+    var st = N.stock[c] || [0, 0], a = (S.alloc || {})[c] || { late: 0, vc: 0 }, ev = (N.lines[c] || []).filter(function(e){ return e[0]>=today; }), prev = 0, al = st[1] + a.late, all = al + a.vc;
+    by[c].sort(function(x, y){ return String(x.r.due).localeCompare(String(y.r.due)) || String(x.r.no).localeCompare(String(y.r.no)); }).forEach(function(x){
+      var run = st[0] + prev, date = '';
+      ev.some(function(e){ run += e[1]; if(run<0){ date = e[0]; return true; } return false; });
+      // 引当は、納期の早い発注の分から当てる(後ろの発注は、前の発注の残りで足りなければ)
+      var on = all>prev, short = on && st[0] + prev - a.late - a.vc < 0;
+      if(st[1]>0 && on && st[0] + prev <= 0) short = true; // 在庫が全部引当済み(SET の引当など)
+      out[x.k] = { stock: st[0], date: date, alloc: on ? al : 0, vc: on ? a.vc : 0, rank: on ? (short ? 0 : 1) : 2 };
+      prev += x.r.qty;
+    });
+  });
+  return out;
+}
+var SET_PROG_SORTS = { prio:'優先順(引当 → マイナスになる日)', need:'マイナスになる日の早い順', due:'納期の早い順', code:'品番の順', left:'残りの多い順' };
+function spSort(list, M){
+  var v = spState().sort || 'prio', z = '9999', of = function(x){ return (M && M[x.k]) || { rank: 2, date: '' }; };
+  var need = function(a, b){ return (of(a).date || z).localeCompare(of(b).date || z); }, code = function(a, b){ return String(a.r.code).localeCompare(String(b.r.code), 'ja', { numeric: true }); };
+  if(v==='due' || (!M && (v==='prio' || v==='need'))) return list; // もとの並びが納期の早い順
+  return list.map(function(x, i){ return [x, i]; }).sort(function(p, q){ var a = p[0], b = q[0];
+    return (v==='prio' ? (of(a).rank-of(b).rank || need(a, b)) : v==='need' ? need(a, b) : v==='code' ? code(a, b) : spLeft(b.r)-spLeft(a.r)) || p[1]-q[1]; }).map(function(p){ return p[0]; });
+}
 /* ---------- 部品を出荷集計表へ(2026-12-25) ----------
    発注書のマイナスの行(セットを作るのに使う部品)を、選んだ発注書の分だけ出荷集計表(この端末の入力中の表)に足す。
    高屋の棚にある分は高屋へ、足りない分は丹南へ。在庫 = ロジザードの在庫から引当を引いた数(出荷集計表に出る区画だけ。SET などは数えない)。
@@ -21992,7 +22078,7 @@ function spNorm(s){ return String(s||'').normalize('NFKC').toLowerCase().replace
 function spSum(list){ return list.reduce(function(a, x){ return a + spLeft(x.r); }, 0); }
 function spDays(a, b){ return Math.round((new Date(b+'T00:00:00') - new Date(a+'T00:00:00'))/864e5); }
 function renderSetProg(){
-  spEnsure();
+  spEnsure(); spNeedLoad();
   var S = spState(), d = S.d, ro = isReadOnlyAccount(), today = todayStr(), dis = ro ? ' disabled title="'+READONLY_BLOCKED_TITLE+'"' : '';
   var head = '<div class="panel"><div class="panel-title">セット生産の進捗</div>'+
     '<div class="pool-hint" style="margin:0 0 10px;">キントーンの発注伝票のうち、<b>仕入先がユニリンクで部品(マイナスの行)があり、まだ仕入が計上されていない物</b>です。作った数を入れると、残りが減ります。キントーンの伝票は変わりません。</div>';
@@ -22000,20 +22086,23 @@ function renderSetProg(){
   S.shown = true;
   var L = spLists(d);
   if(!d.syncedAt) return head+'<div class="hd-empty">発注がまだ取り込まれていません(管理 → 在庫・kintone取込 の「kintoneの同期」)</div></div>';
-  var wip = L.open.filter(function(x){ return x.s==='wip'; });
+  var M = spNeedMap(d), wip = L.open.filter(function(x){ return x.s==='wip'; });
+  L.alloc = M ? L.open.filter(function(x){ return M[x.k] && M[x.k].rank<2; }) : [];
   var card = function(label, list, danger){
     var on = danger && list.length;
     return '<div class="vca-card"'+(on ? ' style="border-color:#FDA29B;"' : '')+'><div class="vca-card-label"'+(on ? ' style="color:#B42318;"' : '')+'>'+label+'</div><div class="vca-card-val">'+formatNum(list.length)+'<span style="font-size:13px;font-weight:600;"> 明細</span></div><div class="vca-card-sub">残り '+formatNum(spSum(list))+'個</div></div>';
   };
-  var html = head+'<div class="vca-cards">'+card('これから作る物', L.open)+card('納期が過ぎた物', L.late, true)+card('7日以内に納期', L.week)+card('作業中', wip)+'</div>'+
+  var html = head+'<div class="vca-cards">'+card('これから作る物', L.open)+card('引当がかかっている物', L.alloc, true)+card('納期が過ぎた物', L.late, true)+card('7日以内に納期', L.week)+card('作業中', wip)+'</div>'+
     '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><div class="pool-hint" style="margin:0;width:auto;">キントーンの取り込み: <b>'+esc(fmtDateTime(d.syncedAt))+'</b>。このあとに計上した発注は、次に取り込むまで残ります'+(d.note ? ' <b style="color:#B42318;">'+esc(d.note)+'</b>' : '')+'</div>'+
       (hasManagerSession() ? '<button type="button" class="vc-manage-toggle-btn" id="spSync"'+(S.syncing || ro ? ' disabled' : '')+'>'+(S.syncing ? '取り込み中…' : 'キントーンから今すぐ取り込む')+'</button>' : '<span class="pool-hint" style="margin:0;width:auto;">(管理者でログインすると、ここから今すぐ取り込めます)</span>')+'</div></div>';
   var tab = S.tab, list = L[tab] || L.open;
-  if(S.st && (tab==='open' || tab==='late' || tab==='week' || tab==='month' || tab==='nopart')) list = list.filter(function(x){ return S.st==='none' ? !x.s : x.s===S.st; });
-  var tabs = '<div class="sub-switch" style="margin:0 0 10px;flex-wrap:wrap;">'+[['open','これから'],['late','遅れ'],['week','7日以内'],['month','今月まで'],['done','できあがり'],['nopart','部品なし'],['closed','終わった物'],['skip','対象外']].map(function(o){
+  if(S.st && (tab==='open' || tab==='late' || tab==='week' || tab==='month' || tab==='nopart' || tab==='alloc')) list = list.filter(function(x){ return S.st==='none' ? !x.s : x.s===S.st; });
+  if(tab!=='closed' && tab!=='skip') list = spSort(list, M);
+  var tabs = '<div class="sub-switch" style="margin:0 0 10px;flex-wrap:wrap;">'+[['open','これから'],['alloc','引当あり'],['late','遅れ'],['week','7日以内'],['month','今月まで'],['done','できあがり'],['nopart','部品なし'],['closed','終わった物'],['skip','対象外']].map(function(o){
     return '<button type="button" class="sub-switch-btn'+(tab===o[0] ? ' active' : '')+'" data-sp-tab="'+o[0]+'">'+o[1]+' '+formatNum(L[o[0]].length)+'</button>'; }).join('')+'</div>';
   var tools = '<div class="ch-row"><label class="ch-field"><span>品番・商品名・発注番号</span><input type="text" id="spQ" value="'+esc(S.q)+'" placeholder="例: 511-12"></label>'+
-    (tab==='done' || tab==='closed' || tab==='skip' ? '' : '<label class="ch-field"><span>状態</span><select id="spSt">'+[['','全部'],['none','未着手'],['wait','部材待ち'],['picked','ピッキング済み'],['wip','作業中']].map(function(o){ return '<option value="'+o[0]+'"'+(S.st===o[0] ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('')+'</select></label>')+'</div>';
+    (tab==='done' || tab==='closed' || tab==='skip' ? '' : '<label class="ch-field"><span>状態</span><select id="spSt">'+[['','全部'],['none','未着手'],['wait','部材待ち'],['picked','ピッキング済み'],['wip','作業中']].map(function(o){ return '<option value="'+o[0]+'"'+(S.st===o[0] ? ' selected' : '')+'>'+o[1]+'</option>'; }).join('')+'</select></label>')+
+    (tab==='closed' || tab==='skip' ? '' : '<label class="ch-field"><span>並び</span><select id="spSort">'+Object.keys(SET_PROG_SORTS).map(function(o){ return '<option value="'+o+'"'+((S.sort || 'prio')===o ? ' selected' : '')+'>'+SET_PROG_SORTS[o]+'</option>'; }).join('')+'</select></label>')+'</div>';
   var edit = tab!=='closed' && tab!=='skip', chk = edit && tab!=='nopart';
   var rows = list.map(function(x){
     var r = x.r, k = esc(x.k), made = spMade(r), left = spLeft(r), pct = r.qty>0 ? Math.min(100, Math.floor(made*100/r.qty)) : 0, gap = spDays(today, r.due), on = S.open===x.k;
@@ -22024,15 +22113,18 @@ function renderSetProg(){
       : '<td><select data-sp-st="'+k+'" aria-label="'+esc(r.code)+'の状態"'+dis+'>'+Object.keys(SET_PROG_STATES).map(function(v){ return '<option value="'+v+'"'+(x.s===v ? ' selected' : '')+'>'+SET_PROG_STATES[v]+'</option>'; }).join('')+'</select></td>'+
         '<td style="white-space:nowrap;"><input type="number" min="1" step="1" inputmode="numeric" class="sp-n" data-sp-n="'+k+'" value="'+esc(S.n[x.k] || '')+'" aria-label="'+esc(r.code)+'の今日できた数"'+dis+'> <button type="button" class="vc-manage-toggle-btn sp-btn" data-sp-add="'+k+'"'+dis+'>入れる</button></td>'+
         '<td><button type="button" class="vc-manage-toggle-btn sp-btn" data-sp-open="'+k+'" aria-expanded="'+(on ? 'true' : 'false')+'">'+(on ? '閉じる' : 'くわしく')+'</button></td>';
-    var np = spParts(r.no).length;
+    var np = spParts(r.no).length, m = edit && M && M[x.k], early = m && m.date && m.date<=r.due;
+    var badge = m && m.rank<2 ? '<div style="margin-top:3px;"><span class="hd-chip '+(m.rank ? 'is-acc' : 'sp-hot')+'" style="max-width:none;">'+(m.alloc ? '引当 '+formatNum(m.alloc) : '')+(m.vc ? (m.alloc ? '・' : '')+'VC指示 '+formatNum(m.vc) : '')+(m.rank ? '' : ' 在庫が足りない')+'</span></div>' : '';
+    var need = !edit ? '' : '<td class="sp-need" data-l="マイナス" style="white-space:nowrap;">'+(!m ? '<span class="sk-minor">'+(S.needBad ? '読めません' : '計算中…')+'</span>' : (m.date ? '<b'+(early ? ' style="color:#B42318;"' : '')+'>'+esc(todoDateLabel(m.date))+'</b>' : '<span class="sk-minor">見積もりは足りる</span>')+(early ? '<div class="sk-minor" style="color:#B42318;">納期までに足りない</div>' : '')+'<div class="sk-minor">今の在庫 '+formatNum(m.stock)+'</div>')+'</td>';
     return '<tr'+s+'>'+(chk ? '<td><input type="checkbox" class="sp-chk" data-sp-sel="'+esc(r.no)+'" aria-label="発注'+esc(r.no)+'の部品を選ぶ"'+(S.sel && S.sel[r.no] ? ' checked' : '')+(np ? '' : ' disabled title="部品(マイナスの行)がありません"')+'></td>' : '')+'<td style="white-space:nowrap;"><b>'+esc(todoDateLabel(r.due))+'</b>'+(chip ? '<div style="margin-top:2px;">'+chip+'</div>' : '')+'</td>'+
-      '<td class="sp-item"><b>'+esc(r.code)+'</b> <span class="sk-minor">発注 '+esc(r.no)+'</span><div>'+esc(r.name)+'</div>'+(np || r.sent ? '<div class="sk-minor">'+(np ? '部品 '+np+'品番' : '')+(r.sent ? ' ・ '+esc(todoDateLabel(r.sent))+' に集計表へ送った' : '')+'</div>' : '')+(r.memo ? '<div class="sp-memo">📝 '+todoTextHtml(r.memo)+'</div>' : '')+'</td>'+
+      '<td class="sp-item"><b>'+esc(r.code)+'</b> <span class="sk-minor">発注 '+esc(r.no)+'</span><div>'+esc(r.name)+'</div>'+(np || r.sent ? '<div class="sk-minor">'+(np ? '部品 '+np+'品番' : '')+(r.sent ? ' ・ '+esc(todoDateLabel(r.sent))+' に集計表へ送った' : '')+'</div>' : '')+badge+(r.memo ? '<div class="sp-memo">📝 '+todoTextHtml(r.memo)+'</div>' : '')+'</td>'+need+
       '<td class="num" data-l="発注">'+formatNum(r.qty)+'</td><td class="num" data-l="できた">'+formatNum(made)+'</td>'+
       '<td class="num" data-l="残り"><b>'+formatNum(left)+'</b><div class="hbar" style="width:70px;"><i style="width:'+pct+'%;"></i></div><div class="sk-minor">'+pct+'%</div></td>'+last+'</tr>'+
       (on && edit ? spDetail(x, s, dis, today) : '');
   }).join('');
-  var th = (chk ? '<th>部品</th>' : '')+'<th>納期</th><th>品番・商品名</th><th class="num">発注数</th><th class="num">できた数</th><th class="num">残り</th>'+(tab==='closed' ? '<th>終わった日</th>' : tab==='skip' ? '<th></th>' : '<th>状態</th><th>今日できた数</th><th></th>');
-  var hint = tab==='nopart' ? '部品(マイナスの行)の無い発注伝票です。工場で作る品などとみなし、上の数字には入れていません。キントーンの伝票にマイナスの行を足して取り込むと、「これから」に移ります。' : tab==='skip' ? '対象外にした品番の発注です。次の発注からも、自動でここに入ります。' : tab==='closed' ? 'キントーンで計上された物と、「計上済みにする」を押した物です(90日間)。「発注の一覧から消えた」は、取り消しなど、仕入の計上を確かめられなかった物です。' : tab==='done' ? 'できあがって、まだキントーンで仕入が計上されていない物です。計上されると「終わった物」に移ります。' : '';
+  var sh = function(v, l, c){ return edit ? '<th class="shukei-sortable'+(c ? ' '+c : '')+'" data-sp-sort="'+v+'" title="押すと「'+SET_PROG_SORTS[v]+'」に並べ替え">'+l+((S.sort || 'prio')===v ? ' ▼' : '')+'</th>' : '<th'+(c ? ' class="'+c+'"' : '')+'>'+l+'</th>'; };
+  var th = (chk ? '<th>部品</th>' : '')+sh('due','納期')+sh('code','品番・商品名')+(edit ? sh('need','マイナスになる日') : '')+'<th class="num">発注数</th><th class="num">できた数</th>'+sh('left','残り','num')+(tab==='closed' ? '<th>終わった日</th>' : tab==='skip' ? '<th></th>' : '<th>状態</th><th>今日できた数</th><th></th>');
+  var hint = tab==='alloc' ? '取り込んだ出荷の引当や、VCの出荷指示がかかっている品番の発注です。「在庫が足りない」が付いた物から先に作ってください。' : tab==='nopart' ? '部品(マイナスの行)の無い発注伝票です。工場で作る品などとみなし、上の数字には入れていません。キントーンの伝票にマイナスの行を足して取り込むと、「これから」に移ります。' : tab==='skip' ? '対象外にした品番の発注です。次の発注からも、自動でここに入ります。' : tab==='closed' ? 'キントーンで計上された物と、「計上済みにする」を押した物です(90日間)。「発注の一覧から消えた」は、取り消しなど、仕入の計上を確かめられなかった物です。' : tab==='done' ? 'できあがって、まだキントーンで仕入が計上されていない物です。計上されると「終わった物」に移ります。' : '';
   return html+'<div class="panel"><div class="panel-title">発注の一覧</div>'+tabs+(hint ? '<div class="pool-hint" style="margin:0 0 8px;">'+hint+'</div>' : '')+tools+spPartsBar(chk)+
     (rows ? '<div style="overflow-x:auto;" data-keep-scroll="setProg"><table class="report-table sp-table"><thead><tr>'+th+'</tr></thead><tbody>'+rows+'</tbody></table></div>' : '')+
     '<div class="hd-empty" id="spNone"'+(rows ? ' style="display:none;"' : '')+'>当てはまる発注はありません</div></div>';
@@ -22040,7 +22132,7 @@ function renderSetProg(){
 function spDetail(x, s, dis, today){
   var r = x.r, k = esc(x.k), S = spState(), memo = S.memo[x.k]!==undefined ? S.memo[x.k] : (r.memo || '');
   var hist = (r.made || []).slice().sort(function(a, b){ return String(b.d).localeCompare(String(a.d)) || String(b.at).localeCompare(String(a.at)); });
-  return '<tr'+s+' class="sp-detail"><td colspan="9"><div class="ch-row">'+
+  return '<tr'+s+' class="sp-detail"><td colspan="10"><div class="ch-row">'+
       '<label class="ch-field"><span>作った日(「入れる」を押したときの日付)</span><input type="date" data-sp-date="'+k+'" max="'+today+'" value="'+esc(S.date[x.k] || today)+'"'+dis+'></label>'+
       '<label class="ch-field" style="flex:1;min-width:220px;"><span>メモ</span><input type="text" data-sp-memo="'+k+'" maxlength="200" value="'+esc(memo)+'" placeholder="例: 袋が 1/10 に届く"'+dis+'></label>'+
       '<button type="button" class="vc-manage-toggle-btn" data-sp-memo-save="'+k+'"'+dis+'>メモを保存</button>'+
@@ -22077,6 +22169,8 @@ function bindSetProg(){
   each('[data-sp-tab]', 'click', function(el){ S.tab = el.getAttribute('data-sp-tab'); S.open = ''; render(); });
   var q = document.getElementById('spQ'); if(q) q.addEventListener('input', function(){ S.q = q.value; spFilterDom(); });
   var st = document.getElementById('spSt'); if(st) st.addEventListener('change', function(){ S.st = st.value; render(); });
+  var so = document.getElementById('spSort'); if(so) so.addEventListener('change', function(){ S.sort = so.value; state.focusBusy = false; render(); });
+  each('[data-sp-sort]', 'click', function(el){ S.sort = el.getAttribute('data-sp-sort'); render(); });
   each('[data-sp-n]', 'input', function(el){ S.n[el.getAttribute('data-sp-n')] = el.value; });
   each('[data-sp-n]', 'keydown', function(el, e){ if(e.key==='Enter' && !e.isComposing){ e.preventDefault(); spAdd(el.getAttribute('data-sp-n'), el); } });
   each('[data-sp-add]', 'click', function(el){ spAdd(el.getAttribute('data-sp-add'), el); });
@@ -22113,7 +22207,7 @@ function bindSetProg(){
     if(S.syncing) return; S.syncing = true; render();
     var r = await runStockOutlookSync();
     S.syncing = false; showToast(r.ok ? '✅ キントーンから取り込みました' : r.msg);
-    if(r.ok){ [STOCK_OUTLOOK_STATUS_KEY, ARRIVAL_RECENT_KEY, ARRIVAL_PARTS_KEY].forEach(function(k){ window.storage.forget(k); }); S.shown = false; spEnsure(true); }
+    if(r.ok){ [STOCK_OUTLOOK_STATUS_KEY, ARRIVAL_RECENT_KEY, ARRIVAL_PARTS_KEY, SET_NEED_KEY].forEach(function(k){ window.storage.forget(k); }); S.shown = false; spEnsure(true); }
     render();
   });
   each('[data-sp-close]', 'click', async function(el){
